@@ -20,3 +20,13 @@ Utiliser d'abord un dossier de test, pas de vraies données.
 
 ## Résultat — 2026-12-16, disque « uGreen »
 Tout passe. Constats : trousseau redemandé après mise à jour ; case d'un dossier coché invisible une fois dedans ; messages restic en anglais après une interruption ; une tâche ne peut pas être renommée.
+
+# Recette — livraison 2 (disque « uGreen »)
+- [ ] Ouvrir l'app après la mise à jour : autoriser le trousseau (bouton « Autoriser… »), puis « Toujours autoriser ».
+- [ ] « Automatisation… » sur la tâche : cocher « au branchement », renommer « Rcette ».
+- [ ] Éjecter et rebrancher : santé affichée, puis sauvegarde sans rien toucher ; noter la durée et toute demande macOS.
+- [ ] Rebrancher aussitôt : santé seule, pas de nouvelle sauvegarde.
+- [ ] Horaire « toutes les 1 h » ou heure proche : la sauvegarde part seule ; après une veille qui dépasse l'heure, une seule au réveil.
+- [ ] Débrancher pendant une sauvegarde : notification, reprise au rebranchement.
+- [ ] Activer « Lancer à l'ouverture de session », redémarrer : l'app est là ; `kill -9` : elle revient ; « Quitter » : elle ne revient pas.
+- [ ] Restaurer : la liste des éléments cochés reste visible et se vide après restauration.
