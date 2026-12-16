@@ -343,6 +343,7 @@ private func explanations(_ errors: [String]) -> [String] {
         ("no space left on device", "Disque plein : sauvegarde arrêtée."),
         ("permission denied", "Accès refusé à certains fichiers."),
         ("operation not permitted", "Accès refusé : vérifiez l'accès complet au disque."),
+        ("operation timed out", unreachable),
         ("already locked", "La sauvegarde est verrouillée par une autre opération."),
         ("input/output error", "Erreur de lecture ou d'écriture sur le disque."),
     ]

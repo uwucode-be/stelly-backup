@@ -45,7 +45,13 @@ public struct SystemShares: ShareMounting {
     public init(timeout: TimeInterval = 60) { self.timeout = timeout }
 
     public func mountPoint(_ destination: SMBDestination, password: String) async throws -> URL {
-        if let found = mounted(destination) { return found }
+        if let found = mounted(destination) {
+            // The server may be gone while its mount remains: that is "unreachable", not an error.
+            guard await answers(within: .seconds(15), {
+                (try? FileManager.default.contentsOfDirectory(atPath: found.path)) != nil
+            }) else { throw RepoError.unreachable }
+            return found
+        }
         let code = await mount(destination, password: password)
         if let found = mounted(destination) { return found }
         throw mountError(code)
@@ -104,4 +110,15 @@ private final class Once: @unchecked Sendable {
 /// statfs returns fixed-size C character arrays.
 private func string<T>(_ tuple: T) -> String {
     withUnsafeBytes(of: tuple) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+}
+/// A call on a dead share can block for minutes and cannot be interrupted: stop waiting for it.
+func answers(within limit: Duration, _ check: @escaping @Sendable () -> Bool) async -> Bool {
+    let (seconds, attoseconds) = limit.components
+    return await withCheckedContinuation { continuation in
+        let once = Once(continuation)
+        DispatchQueue.global().asyncAfter(deadline: .now() + Double(seconds) + Double(attoseconds) / 1e18) {
+            once.resume(ETIMEDOUT)
+        }
+        DispatchQueue.global().async { once.resume(check() ? 0 : EIO) }
+    } == 0
 }

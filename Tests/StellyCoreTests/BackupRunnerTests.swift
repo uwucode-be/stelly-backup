@@ -195,7 +195,7 @@ private func stuckRestic(on command: String) throws -> ResticClient {
     try Data("""
     #!/bin/sh
     case "$1" in
-    \(command)) trap '' INT; exec sleep 60 ;;
+    \(command)) trap '' INT; touch "$0.stuck"; exec sleep 60 ;;
     backup) echo '{"message_type":"summary","files_new":1,"files_changed":0,"data_added":1}' ;;
     esac
     """.utf8).write(to: script)
@@ -239,10 +239,13 @@ private func stuckRestic(on command: String) throws -> ResticClient {
 @Test(.timeLimit(.minutes(1))) func cancelDuringCleanupKeepsTheBackupResult() async throws {
     let f = try await Fixture()
     try f.add("a")
-    let runner = BackupRunner(
-        client: try stuckRestic(on: "forget"), secrets: f.secrets, volumes: f.volumes, journal: f.journal)
+    let client = try stuckRestic(on: "forget")
+    let runner = BackupRunner(client: client, secrets: f.secrets, volumes: f.volumes, journal: f.journal)
     let running = Task { try await runner.run(f.task, trigger: "manuel", now: Date()) }
-    try await Task.sleep(for: .seconds(1))
+    // Cancel only once the cleanup is really running, however loaded the machine is.
+    while !FileManager.default.fileExists(atPath: client.binary.path + ".stuck") {
+        try await Task.sleep(for: .milliseconds(50))
+    }
     running.cancel()
     let (record, task) = try await running.value
     #expect(record.status == .success)

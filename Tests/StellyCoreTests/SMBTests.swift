@@ -162,3 +162,27 @@ private struct SMBBench {
     #expect(connectionMessage(for: .notARepository, existing: false, bucket: false, passwordChecked: false)
         == "Connexion réussie. Partage déjà monté : le mot de passe n'a pas été vérifié.")
 }
+
+@Test func aShareThatStopsAnsweringIsNotUsed() async {
+    #expect(await answers(within: .seconds(2)) { true })
+    #expect(!(await answers(within: .seconds(2)) { false }))
+    #expect(!(await answers(within: .milliseconds(100)) { Thread.sleep(forTimeInterval: 1); return true }))
+}
+
+/// A dead share makes restic end on "wrong password": the timeouts are the real reason.
+@Test func timeoutsOnTheShareAreNamedBeforeTheWrongPassword() async throws {
+    let bench = try await SMBBench()
+    try bench.f.add("a")
+    let script = try tempDir().appending(path: "restic")
+    try Data("""
+    #!/bin/sh
+    [ "$1" = backup ] || exit 0
+    echo 'List(key) returned error: fdopendir /Volumes/x/keys: operation timed out' >&2
+    echo 'Fatal: wrong password or no key found' >&2
+    exit 12
+    """.utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let (record, _) = try await bench.runner(ResticClient(binary: script))
+        .run(bench.f.task, trigger: "manuel", now: Date())
+    #expect(record.errors.first == "Le serveur ne répond pas.", "\(record.errors)")
+}
