@@ -1,17 +1,27 @@
+import Foundation
 import ServiceManagement
+import StellyCore
 
-/// Starts the app at login and restarts it after a crash (see the plist in Resources).
-/// Both take effect from the next login: the copy running now was not started by launchd.
+/// "Open at login" for this app (see `LoginItem`).
 enum LoginAgent {
-    private static var service: SMAppService { .agent(plistName: "local.stelly.backup.agent.plist") }
-    static var isEnabled: Bool { service.status == .enabled }
+    private static let item = LoginItem()
+    static var isEnabled: Bool { item.isEnabled }
 
     static func set(_ enabled: Bool) throws {
-        if enabled {
-            try service.register()
-            if service.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-        } else {
-            try service.unregister()
+        guard enabled else { return try item.disable() }
+        guard let executable = Bundle.main.executablePath, Bundle.main.bundleIdentifier != nil else {
+            throw CocoaError(.executableNotLoadable)
         }
+        try item.enable(executable: executable)
+    }
+
+    /// Call at launch: keeps the path right if the app moved, and replaces the earlier
+    /// `SMAppService` registration.
+    static func repair() async throws {
+        // ponytail: the old registration only exists on the first Mac; drop this later.
+        let old = SMAppService.agent(plistName: "local.stelly.backup.agent.plist")
+        let migrating = old.status == .enabled
+        if migrating { try await old.unregister() }
+        if migrating || isEnabled { try set(true) }
     }
 }

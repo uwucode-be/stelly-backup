@@ -72,6 +72,15 @@ final class AppModel: ObservableObject {
             for await event in coordinator.events { handle(event) }
         }
         Task { notificationsRefused = await !notifier.authorize() }
+        Task {
+            do {
+                try await LoginAgent.repair()
+            } catch {
+                message = "Lancement à l'ouverture de session à réactiver : \(describe(error))"
+                notifier.post(Notice(id: "login", title: "Stelly Backup", body: message ?? ""))
+            }
+            loginEnabled = LoginAgent.isEnabled
+        }
         locked = tasks.map(\.id).filter { secrets.needsAuthorization($0) }
         if !locked.isEmpty {
             notifier.post(Notice(
