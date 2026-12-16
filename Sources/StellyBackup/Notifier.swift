@@ -15,6 +15,8 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate, @unchecked Sen
         let content = UNMutableNotificationContent()
         content.title = notice.title
         content.body = String(notice.body.prefix(300))
+        // Re-adding a delivered identifier updates it silently: remove it so the banner shows again.
+        center?.removeDeliveredNotifications(withIdentifiers: [notice.id])
         center?.add(UNNotificationRequest(identifier: notice.id, content: content, trigger: nil))
     }
 
