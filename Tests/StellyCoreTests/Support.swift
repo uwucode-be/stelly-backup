@@ -1,11 +1,19 @@
 import Foundation
 @testable import StellyCore
 
-func tempDir() throws -> URL {
+/// Everything a test run writes lives here and is removed when the run ends.
+private let testRoot: URL = {
     let url = FileManager.default.temporaryDirectory
-        .appending(path: "stelly-" + UUID().uuidString, directoryHint: .isDirectory)
-    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        .appending(path: "stelly-tests-\(getpid())", directoryHint: .isDirectory)
+    try! FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    atexit { try? FileManager.default.removeItem(at: testRoot) }
     return url.resolvingSymlinksInPath()
+}()
+
+func tempDir() throws -> URL {
+    let url = testRoot.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    return url
 }
 
 func testClient() -> ResticClient {
