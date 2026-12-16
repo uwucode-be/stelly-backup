@@ -24,9 +24,12 @@ func hdiutil(_ args: [String]) throws -> Data {
     process.arguments = args
     let out = Pipe()
     process.standardOutput = out
+    process.standardError = FileHandle.nullDevice
+    let done = DispatchSemaphore(value: 0)
+    process.terminationHandler = { _ in done.signal() }
     try process.run()
     let data = try out.fileHandleForReading.readToEnd() ?? Data()
-    process.waitUntilExit()
+    done.wait()
     guard process.terminationStatus == 0 else {
         throw CocoaError(.executableLoad, userInfo: [NSLocalizedDescriptionKey: "hdiutil \(args)"])
     }

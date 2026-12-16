@@ -32,3 +32,11 @@ import Testing
     #expect(r.exitCode == 0)
     #expect(r.lines.count > 5000)
 }
+
+@Test(.timeLimit(.minutes(1))) func manyConcurrentRunsAllReturn() async throws {
+    let repo = ResticRepo(path: try tempDir().path, password: "pw")
+    try await withThrowingTaskGroup(of: Int32.self) { group in
+        for _ in 0..<60 { group.addTask { try await testClient().run(["version"], repo: repo).exitCode } }
+        for try await code in group { #expect(code == 0) }
+    }
+}

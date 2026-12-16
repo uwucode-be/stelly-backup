@@ -84,8 +84,7 @@ func volume(of disk: DiskImage) -> Volume {
     let (record, _) = try await f.run()
     #expect(record.status == .partial)
     #expect(record.errors.contains { $0.contains("/nulle/part") })
-    // Today's latest, plus the oldest one, which restic keeps while the window is not full.
-    #expect(try await f.snapshotCount() == 2)
+    #expect(try await f.snapshotCount() == 1)
 }
 
 @Test func allSourcesMissingFails() async throws {

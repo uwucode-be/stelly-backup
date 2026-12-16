@@ -36,6 +36,9 @@ public struct ResticClient: Sendable {
         process.standardOutput = out
         process.standardError = err
         process.standardInput = FileHandle.nullDevice
+        // Not waitUntilExit(): it spins a run loop and can miss the exit on a concurrency thread.
+        let (exited, exit) = AsyncStream<Void>.makeStream()
+        process.terminationHandler = { _ in exit.finish() }
         try process.run()
 
         let box = ProcessBox(process)
@@ -44,7 +47,8 @@ public struct ResticClient: Sendable {
             async let stdout = readToEnd(out.fileHandleForReading)
             async let stderr = readToEnd(err.fileHandleForReading)
             let (o, e) = await (stdout, stderr)
-            box.process.waitUntilExit()
+            // Detached: a cancelled task must still wait for restic to stop.
+            await Task.detached { for await _ in exited {} }.value
             return ResticResult(
                 exitCode: box.process.terminationStatus,
                 lines: o.split(separator: UInt8(ascii: "\n")).map { Data($0) },
