@@ -47,8 +47,8 @@ Après une mise à jour de l'app, macOS refuse de la démarrer par l'inscription
 - [x] Restauration depuis l'app : le fichier s'ouvre.
 - [x] Serveur éteint : « Le serveur ne répond pas. » au bout de 60 s, inscrit au journal.
 - [x] Restauration en ligne de commande avec la seule fiche.
-- [ ] Sauvegarde planifiée (serveur allumé, puis éteint).
+- [x] Sauvegarde planifiée (serveur allumé, puis éteint). Défaut trouvé et corrigé : un deuxième échec ne réaffichait pas la bannière.
 - [ ] Coupure pendant une sauvegarde.
-- [ ] Mise à jour de l'app : autorisation du trousseau.
+- [x] Mise à jour de l'app : demande d'autorisation signalée par une bannière, sauvegarde possible après.
 
 Non couvert sans fournisseur S3 : HTTPS, région, lenteur réseau, coût.
