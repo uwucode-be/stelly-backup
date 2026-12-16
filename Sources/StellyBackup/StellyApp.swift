@@ -4,7 +4,8 @@ import SwiftUI
 // No SwiftUI macros (@State, #Preview): they need Xcode. Use ObservableObject.
 @main
 struct StellyApp: App {
-    @StateObject private var model = AppModel()
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @StateObject private var model = AppModel.shared
 
     var body: some Scene {
         MenuBarExtra {
@@ -33,6 +34,20 @@ struct MainView: View {
                 }
                 .padding(10)
                 .background(.yellow.opacity(0.25))
+            }
+            if !model.locked.isEmpty {
+                HStack {
+                    Image(systemName: "key")
+                    Text("macOS doit autoriser l'accès au mot de passe : sauvegardes automatiques suspendues.")
+                    Spacer()
+                    Button("Autoriser…") { model.authorize() }
+                }
+                .padding(10)
+                .background(.orange.opacity(0.25))
+            }
+            if model.notificationsRefused {
+                Text("Notifications refusées : les problèmes n'apparaîtront qu'ici et sur l'icône.")
+                    .padding(6)
             }
             TabView {
                 TasksView(model: model).tabItem { Text("Tâches") }

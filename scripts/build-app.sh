@@ -16,6 +16,8 @@ cp "$(swift build -c release --scratch-path "$build" --show-bin-path)/StellyBack
 cp -L "$restic" "$app/Contents/Resources/restic"
 chmod u+w "$app/Contents/Resources/restic"
 cp Resources/LICENSE-restic "$app/Contents/Resources/"
+mkdir -p "$app/Contents/Library/LaunchAgents"
+cp Resources/local.stelly.backup.agent.plist "$app/Contents/Library/LaunchAgents/"
 
 identity="${SIGN_ID:-Stelly Dev}"
 if ! security find-identity -p codesigning | grep -qF "\"$identity\""; then

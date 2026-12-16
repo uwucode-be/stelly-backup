@@ -12,6 +12,7 @@ final class TaskForm: ObservableObject, Identifiable {
     @Published var volumeUUID = ""
     @Published var repositoryFolder: URL?
     @Published var retention = Retention()
+    let automation = AutomationDraft()
     @Published var password: String
     @Published var busy = false
     @Published var error: String?
@@ -46,10 +47,11 @@ final class TaskForm: ObservableObject, Identifiable {
             }
             // Stored before the task exists, and never deleted: losing it loses the backups.
             try model.secrets.set(password, for: id)
-            let task = BackupTask(
+            var task = BackupTask(
                 id: id, name: name, sources: sources,
                 excludes: excludes.split(separator: "\n").map(String.init),
                 destination: destination, retention: retention)
+            automation.apply(to: &task)
             try model.update { $0.append(task) }
             return task
         } catch {
@@ -126,6 +128,7 @@ struct TaskFormView: View {
             Stepper("Versions quotidiennes : \(form.retention.daily)", value: $form.retention.daily, in: 1...60)
             Stepper("Hebdomadaires : \(form.retention.weekly)", value: $form.retention.weekly, in: 0...52)
             Stepper("Mensuelles : \(form.retention.monthly)", value: $form.retention.monthly, in: 0...120)
+            AutomationFields(draft: form.automation)
             TextField("Mot de passe", text: $form.password).font(.body.monospaced())
             if let error = form.error { Text(error).foregroundStyle(.red) }
             HStack {

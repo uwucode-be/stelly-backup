@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 final class TasksScreen: ObservableObject {
     @Published var form: TaskForm?
     @Published var toDelete: BackupTask?
+    @Published var automation: AutomationDraft?
 }
 
 struct TasksView: View {
@@ -21,6 +22,7 @@ struct TasksView: View {
                         Text(task.name).font(.headline)
                         Text("\(task.sources.count) élément(s) → \(task.destination.volumeName)")
                             .foregroundStyle(.secondary)
+                        health(task.destination.volumeUUID)
                     }
                     Spacer()
                     if !task.recoveryExported {
@@ -28,13 +30,14 @@ struct TasksView: View {
                             .buttonStyle(.borderedProminent)
                     } else {
                         Button("Fiche…") { export(task) }
-                        Button(model.running[task.id] == nil ? "Sauvegarder" : "En cours…") {
+                        Button("Automatisation…") { screen.automation = AutomationDraft(task) }
+                        Button(model.running.contains(task.id) ? "En cours…" : "Sauvegarder") {
                             model.backupNow(task)
                         }
-                        .disabled(model.running[task.id] != nil || task.sources.isEmpty)
+                        .disabled(model.running.contains(task.id) || task.sources.isEmpty)
                     }
                     Button("Supprimer") { screen.toDelete = task }
-                        .disabled(model.running[task.id] != nil)
+                        .disabled(model.running.contains(task.id))
                 }
             }
             HStack {
@@ -53,6 +56,20 @@ struct TasksView: View {
                 }
             }
         }
+        .sheet(item: $screen.automation) { draft in
+            AutomationView(draft: draft, cancel: { screen.automation = nil }) {
+                do {
+                    try model.update { list in
+                        guard let i = list.firstIndex(where: { $0.id == draft.taskID }) else { return }
+                        list[i].name = draft.name
+                        draft.apply(to: &list[i])
+                    }
+                } catch {
+                    model.message = describe(error)
+                }
+                screen.automation = nil
+            }
+        }
         .confirmationDialog(
             "Supprimer « \(screen.toDelete?.name ?? "") » ?",
             isPresented: Binding(get: { screen.toDelete != nil }, set: { if !$0 { screen.toDelete = nil } })
@@ -63,6 +80,32 @@ struct TasksView: View {
             }
         } message: {
             Text("Les sauvegardes restent sur le disque, et le mot de passe dans le trousseau.")
+        }
+    }
+
+    @ViewBuilder
+    private func health(_ uuid: String) -> some View {
+        if let report = model.reports[uuid] {
+            let speed = report.writeMBps.map { " · \(Int($0)) Mo/s" } ?? ""
+            Text("Disque : système de fichiers \(label(report.fileSystem)) · écriture \(label(report.write))\(speed)"
+                + " · SMART \(label(report.smart)) · \(Int(report.freeRatio * 100)) % libre"
+                + " · \(report.date.formatted(date: .abbreviated, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(report.messages.isEmpty ? Color.secondary : Color.orange)
+            ForEach(report.messages, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+        }
+        if model.volumes.volume(uuid: uuid) != nil {
+            Button("Éjecter en sécurité") { model.eject(uuid) }
+                .buttonStyle(.link)
+                .disabled(!model.running.isEmpty)
+        }
+    }
+
+    private func label(_ state: CheckState) -> String {
+        switch state {
+        case .ok: "correct"
+        case .bad: "en défaut"
+        case .unavailable: "non disponible"
         }
     }
 

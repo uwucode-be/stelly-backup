@@ -40,9 +40,12 @@ final class RestoreScreen: ObservableObject {
 
     func restore(to target: RestoreTarget, model: AppModel) {
         guard let repo, let snapshot else { return }
+        // Items inside a ticked folder are already included by it.
+        let paths = selection.filter { coveringFolder($0, in: selection) == nil }
         work(model) { restorer in
             let folder = try await restorer.restore(
-                repo, snapshot: snapshot.id, paths: Array(self.selection), to: target, now: Date())
+                repo, snapshot: snapshot.id, paths: Array(paths), to: target, now: Date())
+            self.selection = []
             NSWorkspace.shared.open(folder)
             model.message = "Restauration terminée."
         }

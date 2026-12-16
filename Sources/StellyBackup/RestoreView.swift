@@ -33,14 +33,19 @@ struct RestoreView: View {
             List(screen.nodes) { node in
                 HStack {
                     Toggle("", isOn: Binding(
-                        get: { screen.selection.contains(node.path) },
+                        get: { screen.selection.contains(node.path)
+                            || coveringFolder(node.path, in: screen.selection) != nil },
                         set: { on in
                             if on { screen.selection.insert(node.path) } else { screen.selection.remove(node.path) }
                         })
                     )
                     .labelsHidden()
+                    .disabled(coveringFolder(node.path, in: screen.selection) != nil)
                     Image(systemName: node.isDirectory ? "folder" : "doc")
                     Text(node.name)
+                    if coveringFolder(node.path, in: screen.selection) != nil {
+                        Text("inclus par un dossier coché").font(.caption).foregroundStyle(.secondary)
+                    }
                     Spacer()
                     if node.isDirectory {
                         Button("Ouvrir") { screen.open(node.path, model: model) }
@@ -48,6 +53,13 @@ struct RestoreView: View {
                     } else {
                         Text(node.size.formatted(.byteCount(style: .file))).foregroundStyle(.secondary)
                     }
+                }
+            }
+            // Ticked items stay visible wherever the person browses.
+            ForEach(screen.selection.sorted(), id: \.self) { path in
+                HStack {
+                    Text(path).font(.caption).lineLimit(1).truncationMode(.middle)
+                    Button("Retirer") { screen.selection.remove(path) }.buttonStyle(.link)
                 }
             }
             HStack {

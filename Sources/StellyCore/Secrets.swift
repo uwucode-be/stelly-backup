@@ -12,6 +12,15 @@ public struct KeychainError: Error { public let status: OSStatus }
 public struct KeychainStore: SecretStore {
     public init() {}
 
+    /// True when macOS would show a password window, e.g. after the app was updated.
+    /// An automatic run must not sit blocked behind it.
+    public func needsAuthorization(_ id: UUID) -> Bool {
+        SecKeychainSetUserInteractionAllowed(false)
+        defer { SecKeychainSetUserInteractionAllowed(true) }
+        do { _ = try get(id) } catch { return true }
+        return false
+    }
+
     private func query(_ id: UUID) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: "local.stelly.backup",

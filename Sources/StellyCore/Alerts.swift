@@ -5,6 +5,10 @@ public struct Notice: Equatable, Sendable {
     public let id: String
     public let title: String
     public let body: String
+
+    public init(id: String, title: String, body: String) {
+        (self.id, self.title, self.body) = (id, title, body)
+    }
 }
 
 public func notices(for event: Coordinator.Event, task: BackupTask?) -> [Notice] {
