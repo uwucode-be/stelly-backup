@@ -26,3 +26,9 @@ import Testing
     task.lastSuccess = now - 8 * 86400
     #expect(!isAllBackedUp([task], records: [record(.success, 8 * 86400)], now: now))
 }
+
+@Test func externalDisksWithoutUUIDAreNamed() {
+    let disks: [(name: String, uuid: String?, isInternal: Bool)] = [
+        ("Clé", nil, false), ("T7", "U", false), ("Interne", nil, true)]
+    #expect(namesOfUnusableDisks(disks) == ["Clé"])
+}

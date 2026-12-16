@@ -16,6 +16,7 @@ final class TaskForm: ObservableObject, Identifiable {
     @Published var busy = false
     @Published var error: String?
     let disks: [Volume]
+    let unusableDisks = SystemVolumes().unusableDiskNames()
 
     init(existing: Bool, volumes: any VolumeLocating) {
         self.existing = existing
@@ -116,6 +117,11 @@ struct TaskFormView: View {
                 Picker("Disque", selection: $form.volumeUUID) {
                     ForEach(form.disks, id: \.uuid) { Text($0.name).tag($0.uuid) }
                 }
+            }
+            if !form.existing, !form.unusableDisks.isEmpty {
+                Text("Disques refusés, sans identifiant unique : \(form.unusableDisks.joined(separator: ", ")). "
+                    + "Formatez-les en APFS ou Mac OS étendu.")
+                    .foregroundStyle(.orange)
             }
             Stepper("Versions quotidiennes : \(form.retention.daily)", value: $form.retention.daily, in: 1...60)
             Stepper("Hebdomadaires : \(form.retention.weekly)", value: $form.retention.weekly, in: 0...52)

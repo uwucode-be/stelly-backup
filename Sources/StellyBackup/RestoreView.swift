@@ -14,6 +14,7 @@ struct RestoreView: View {
                     Text("—").tag(UUID?.none)
                     ForEach(model.tasks) { Text($0.name).tag(Optional($0.id)) }
                 }
+                .disabled(screen.busy)
                 Picker("Version", selection: Binding(
                     get: { screen.snapshot }, set: { screen.show($0, model: model) })
                 ) {
@@ -21,9 +22,10 @@ struct RestoreView: View {
                         Text($0.time.formatted(date: .abbreviated, time: .shortened)).tag(Optional($0))
                     }
                 }
+                .disabled(screen.busy)
             }
             HStack {
-                Button("Retour") { screen.open(nil, model: model) }.disabled(screen.path.isEmpty)
+                Button("Retour") { screen.open(nil, model: model) }.disabled(screen.path.isEmpty || screen.busy)
                 Text(screen.path.last ?? "Éléments sauvegardés").lineLimit(1).truncationMode(.middle)
                 Spacer()
                 if screen.busy { ProgressView().controlSize(.small) }
@@ -42,6 +44,7 @@ struct RestoreView: View {
                     Spacer()
                     if node.isDirectory {
                         Button("Ouvrir") { screen.open(node.path, model: model) }
+                            .disabled(screen.busy)
                     } else {
                         Text(node.size.formatted(.byteCount(style: .file))).foregroundStyle(.secondary)
                     }

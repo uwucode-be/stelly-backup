@@ -10,6 +10,9 @@ public actor BackupRunner {
     private let volumes: any VolumeLocating
     private let journal: Journal
     private var running: Set<UUID> = []
+    private var pollInterval = Duration.seconds(2)
+
+    func setPollInterval(_ interval: Duration) { pollInterval = interval }
 
     public init(client: ResticClient, secrets: any SecretStore,
                 volumes: any VolumeLocating, journal: Journal) {
@@ -25,7 +28,12 @@ public actor BackupRunner {
         guard task.recoveryExported else { throw RunError.recoveryNotExported }
         guard let password = try secrets.get(task.id) else { throw RunError.noPassword }
         let repo = try Repository.resolve(task.destination, volumes: volumes, password: password)
-        if task.sources.contains(where: { overlaps($0, repo.path) }) { throw RunError.sourceContainsRepository }
+        // The task's own repository, and any other one Stelly keeps on the same disk.
+        let repositories = [repo.path] + (volumes.volume(uuid: task.destination.volumeUUID)
+            .map { [$0.url.appending(path: "StellyBackup").path] } ?? [])
+        if task.sources.contains(where: { source in repositories.contains { overlaps(source, $0) } }) {
+            throw RunError.sourceContainsRepository
+        }
 
         let activity = ProcessInfo.processInfo.beginActivity(
             options: [.userInitiated, .idleSystemSleepDisabled], reason: "Sauvegarde \(task.name)")
@@ -36,18 +44,34 @@ public actor BackupRunner {
             taskID: task.id, taskName: task.name, trigger: trigger, start: now, status: .running)
         try journal.write(record)
 
-        do {
-            try await backup(task, repo: repo, record: &record)
-            if record.status == .success || record.status == .partial {
-                try await forget(&task, repo: repo, record: &record, now: now)
+        let work = Task { [task, record] in
+            var (task, record) = (task, record)
+            do {
+                try await backup(task, repo: repo, record: &record)
+                // Never after a partial run: retention could delete the last complete versions.
+                if record.status == .success {
+                    try await forget(&task, repo: repo, record: &record, now: now)
+                }
+            } catch {
+                record.status = .failed
+                record.errors.append("\(error)")
             }
-        } catch {
-            record.status = .failed
-            record.errors.append("\(error)")
+            return (task, record)
         }
-        if record.status == .failed, Task.isCancelled || !repositoryReachable(task, repo) {
+        // A yanked disk can leave restic blocked for good: stop it.
+        let watcher = Task {
+            while !Task.isCancelled {
+                try await Task.sleep(for: pollInterval)
+                if volumes.volume(uuid: task.destination.volumeUUID) == nil { work.cancel() }
+            }
+        }
+        defer { watcher.cancel() }
+        (task, record) = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+
+        if record.status == .failed, Task.isCancelled || work.isCancelled || !repositoryReachable(task, repo) {
             record.status = .interrupted
         }
+        record.errors = explanations(record.errors) + record.errors
         record.errors = record.errors.map { $0.replacingOccurrences(of: password, with: "•••") }
         record.end = Date()
         if record.status == .success { task.lastSuccess = record.end }
@@ -95,7 +119,10 @@ public actor BackupRunner {
                     "--keep-monthly", "\(task.retention.monthly)"]
         if prune { args.append("--prune") }
         let result = try await client.run(args, repo: repo)
-        if result.exitCode != 0 {
+        if result.exitCode != 0, Task.isCancelled {
+            // The files are saved; only the cleanup was stopped.
+            record.errors.append("Nettoyage des anciennes versions interrompu")
+        } else if result.exitCode != 0 {
             record.status = .partial
             record.errors.append("Nettoyage des anciennes versions impossible")
             record.errors += errorMessages(result)
@@ -121,6 +148,19 @@ private func overlaps(_ source: String, _ repository: String) -> Bool {
         .appending(path: repo.lastPathComponent).path
     let a = normalized(source), b = normalized(resolved)
     return a.hasPrefix(b) || b.hasPrefix(a)
+}
+
+/// restic speaks English: put a plain sentence first for the failures a person can act on.
+private func explanations(_ errors: [String]) -> [String] {
+    let known = [
+        ("no space left on device", "Disque plein : sauvegarde arrêtée."),
+        ("permission denied", "Accès refusé à certains fichiers."),
+        ("operation not permitted", "Accès refusé : vérifiez l'accès complet au disque."),
+        ("already locked", "La sauvegarde est verrouillée par une autre opération."),
+        ("input/output error", "Erreur de lecture ou d'écriture sur le disque."),
+    ]
+    let text = errors.joined(separator: "\n").lowercased()
+    return known.filter { text.contains($0.0) }.map(\.1)
 }
 
 private func object(_ data: Data) -> [String: Any]? {

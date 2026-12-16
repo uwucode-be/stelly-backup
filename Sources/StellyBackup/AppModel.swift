@@ -73,7 +73,8 @@ final class AppModel: ObservableObject {
                     list[i].lastPrune = updated.lastPrune
                 }
                 if record.status != .success {
-                    message = "\(task.name) : \(record.status.label). Détails dans le journal."
+                    let reason = record.errors.first.map { "\n\($0.prefix(300))" } ?? ""
+                    message = "\(task.name) : \(record.status.label). Détails dans le journal.\(reason)"
                 }
             } catch {
                 message = "\(task.name) : \(describe(error))"
@@ -132,6 +133,7 @@ func describe(_ error: any Error) -> String {
     case RepoError.notARepository: "Ce dossier n'est pas une sauvegarde."
     case RepoError.restic(let text), RestoreError.restic(let text): "restic : \(text.suffix(400))"
     case RestoreError.emptySelection: "Sélectionnez au moins un élément."
+    case let error as SpawnError: error.description
     default: error.localizedDescription
     }
 }

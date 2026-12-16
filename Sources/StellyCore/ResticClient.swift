@@ -15,10 +15,15 @@ public struct ResticResult: Sendable {
     public let stderr: String
 }
 
-public struct SpawnError: Error { public let code: Int32 }
+public struct SpawnError: Error, CustomStringConvertible {
+    public let code: Int32
+    public var description: String { "restic introuvable ou non exécutable (code \(code))" }
+}
 
 public struct ResticClient: Sendable {
     public let binary: URL
+    /// Grace between SIGINT and SIGKILL when a run is stopped.
+    public var killAfter = Duration.seconds(10)
     public init(binary: URL) { self.binary = binary }
 
     /// Secrets travel by environment only, never as process arguments.
@@ -48,7 +53,7 @@ public struct ResticClient: Sendable {
                 lines: o.split(separator: UInt8(ascii: "\n")).map { Data($0) },
                 stderr: String(decoding: e, as: UTF8.self))
         } onCancel: {
-            child.interrupt()
+            child.stop(killAfter: killAfter)
         }
     }
 }
@@ -95,8 +100,16 @@ private final class Child: @unchecked Sendable {
     private var reaped = false
     init(_ pid: pid_t) { self.pid = pid }
 
-    func interrupt() {
-        lock.withLock { if !reaped { _ = kill(pid, SIGINT) } }
+    func stop(killAfter grace: Duration) {
+        signal(SIGINT)
+        let (seconds, attoseconds) = grace.components
+        DispatchQueue.global().asyncAfter(deadline: .now() + Double(seconds) + Double(attoseconds) / 1e18) {
+            self.signal(SIGKILL)
+        }
+    }
+
+    private func signal(_ number: Int32) {
+        lock.withLock { if !reaped { _ = kill(pid, number) } }
     }
 
     /// Exit code, or 128 + signal number. Waits on a plain queue: `waitpid` blocks.

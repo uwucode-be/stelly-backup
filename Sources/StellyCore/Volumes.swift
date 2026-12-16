@@ -33,3 +33,21 @@ public struct SystemVolumes: VolumeLocating {
         }
     }
 }
+
+/// External disks that cannot be recognised again, so the person is told why.
+public func namesOfUnusableDisks(_ disks: [(name: String, uuid: String?, isInternal: Bool)]) -> [String] {
+    disks.filter { !$0.isInternal && $0.uuid == nil }.map(\.name)
+}
+
+public extension SystemVolumes {
+    func unusableDiskNames() -> [String] {
+        let keys: Set<URLResourceKey> = [.volumeUUIDStringKey, .volumeNameKey, .volumeIsInternalKey]
+        let urls = FileManager.default.mountedVolumeURLs(
+            includingResourceValuesForKeys: Array(keys), options: .skipHiddenVolumes) ?? []
+        return namesOfUnusableDisks(urls.compactMap { url in
+            guard let values = try? url.resourceValues(forKeys: keys),
+                  let isInternal = values.volumeIsInternal else { return nil }
+            return (values.volumeName ?? url.lastPathComponent, values.volumeUUIDString, isInternal)
+        })
+    }
+}

@@ -116,3 +116,19 @@ private func createExact(_ path: String, _ text: String) {
         f.repo(), snapshot: id, paths: [nodes[0].path], to: .originalLocation, now: Date())
     #expect(content(URL(filePath: nodes[0].path)) == "bon")
 }
+
+@Test func originalLocationRestoresSpecialNamesExactly() async throws {
+    let f = try await Fixture()
+    let names = ["a[1].txt", "x*y.txt", "q?.txt", "back\\slash"]
+    for name in names + ["a1.txt", "xzy.txt"] { try f.add(name, "bon") }
+    _ = try await f.run()
+    let id = try await restorer.snapshots(f.repo())[0].id
+    for name in names + ["a1.txt", "xzy.txt"] { try f.add(name, "abîmé et plus long") }
+    _ = try await restorer.restore(
+        f.repo(), snapshot: id, paths: names.map { f.source.appending(path: $0).path },
+        to: .originalLocation, now: Date())
+    for name in names { #expect(content(f.source.appending(path: name)) == "bon", "\(name)") }
+    for name in ["a1.txt", "xzy.txt"] {
+        #expect(content(f.source.appending(path: name)) == "abîmé et plus long", "\(name)")
+    }
+}

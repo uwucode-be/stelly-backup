@@ -135,11 +135,11 @@ extension Result where Failure == any Error {
     try f.addRandom("big", megabytes: 120)
     let (record, task) = try await f.run()
     #expect(record.status == .failed)
-    #expect(!record.errors.isEmpty)
+    #expect(record.errors.first?.hasPrefix("Disque plein") == true, "\(record.errors)")
     #expect(task.lastSuccess == nil)
 }
 
-@Test func detachDuringRunIsInterruptedAndNextRunSucceeds() async throws {
+@Test(.timeLimit(.minutes(2))) func detachDuringRunIsInterruptedAndNextRunSucceeds() async throws {
     let disk = try DiskImage(sizeMB: 900)
     let f = try await Fixture(volume: volume(of: disk))
     try f.addRandom("big", megabytes: 400)
@@ -148,6 +148,7 @@ extension Result where Failure == any Error {
     // Pull the disk as soon as the first pack reaches it.
     while (FileManager.default.enumerator(at: data, includingPropertiesForKeys: [.isRegularFileKey])?
         .contains { (try? ($0 as? URL)?.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true }) != true {
+        try Task.checkCancellation()
         try await Task.sleep(for: .milliseconds(20))
     }
     try disk.detach()
@@ -182,4 +183,74 @@ extension Result where Failure == any Error {
     }
     // Today's latest, plus the oldest one, which restic keeps while the window is not full.
     #expect(try await f.snapshotCount() == 2)
+}
+
+/// A stand-in for restic whose given command never finishes and ignores SIGINT.
+private func stuckRestic(on command: String) throws -> ResticClient {
+    let script = try tempDir().appending(path: "restic")
+    try Data("""
+    #!/bin/sh
+    case "$1" in
+    \(command)) trap '' INT; exec sleep 60 ;;
+    backup) echo '{"message_type":"summary","files_new":1,"files_changed":0,"data_added":1}' ;;
+    esac
+    """.utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    var client = ResticClient(binary: script)
+    client.killAfter = .seconds(1)
+    return client
+}
+
+@Test func partialRunNeverDeletesEarlierVersions() async throws {
+    var f = try await Fixture()
+    f.task.retention = Retention(daily: 1, weekly: 0, monthly: 0)
+    try f.add("doc", "1")
+    f.task = try await f.run().1
+    try f.add("doc", "22")
+    f.task = try await f.run().1
+    #expect(try await f.snapshotCount() == 1)
+    try f.add("locked")
+    try FileManager.default.setAttributes(
+        [.posixPermissions: 0], ofItemAtPath: f.source.appending(path: "locked").path)
+    let (record, _) = try await f.run()
+    #expect(record.status == .partial)
+    // The last good version is still there next to the partial one.
+    #expect(try await f.snapshotCount() == 2)
+}
+
+@Test(.timeLimit(.minutes(1))) func vanishedDiskStopsAStuckRestic() async throws {
+    let disk = try tempDir().appending(path: "disk")
+    try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
+    let f = try await Fixture(volume: Volume(uuid: "FAKE", name: "Fake", url: disk))
+    try f.add("a")
+    var runner = BackupRunner(
+        client: try stuckRestic(on: "backup"), secrets: f.secrets, volumes: f.volumes, journal: f.journal)
+    await runner.setPollInterval(.milliseconds(100))
+    async let running = runner.run(f.task, trigger: "manuel", now: Date())
+    try await Task.sleep(for: .milliseconds(500))
+    try FileManager.default.removeItem(at: disk)
+    #expect(try await running.0.status == .interrupted)
+}
+
+@Test(.timeLimit(.minutes(1))) func cancelDuringCleanupKeepsTheBackupResult() async throws {
+    let f = try await Fixture()
+    try f.add("a")
+    let runner = BackupRunner(
+        client: try stuckRestic(on: "forget"), secrets: f.secrets, volumes: f.volumes, journal: f.journal)
+    let running = Task { try await runner.run(f.task, trigger: "manuel", now: Date()) }
+    try await Task.sleep(for: .seconds(1))
+    running.cancel()
+    let (record, task) = try await running.value
+    #expect(record.status == .success)
+    #expect(task.lastSuccess != nil)
+    #expect(task.lastPrune == nil)
+}
+
+@Test func refusesASourceHoldingAnotherTasksRepository() async throws {
+    var f = try await Fixture()
+    let other = try URL(filePath: f.repo().path).deletingLastPathComponent()
+        .appending(path: "StellyBackup/autre")
+    try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+    f.task.sources = [other.path]
+    await #expect(throws: RunError.sourceContainsRepository) { try await f.run() }
 }
