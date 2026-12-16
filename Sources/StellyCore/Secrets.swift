@@ -21,7 +21,8 @@ public func stillLocked(_ ids: [UUID], secrets: any SecretStore) -> [UUID] {
 public struct KeychainError: Error { public let status: OSStatus }
 
 public struct KeychainStore: SecretStore {
-    public init() {}
+    let service: String
+    public init(service: String = "local.stelly.backup") { self.service = service }
 
     /// True when macOS would show a password window, e.g. after the app was updated.
     /// An automatic run must not sit blocked behind it.
@@ -34,7 +35,7 @@ public struct KeychainStore: SecretStore {
 
     private func query(_ id: UUID) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: "local.stelly.backup",
+         kSecAttrService as String: service,
          kSecAttrAccount as String: id.uuidString]
     }
 

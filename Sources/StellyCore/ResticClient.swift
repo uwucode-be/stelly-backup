@@ -3,9 +3,10 @@ import Foundation
 public struct ResticRepo: Sendable {
     public let path: String
     public let password: String
-    public init(path: String, password: String) {
-        self.path = path
-        self.password = password
+    /// Extra variables the storage needs, such as S3 keys.
+    public let environment: [String: String]
+    public init(path: String, password: String, environment: [String: String] = [:]) {
+        (self.path, self.password, self.environment) = (path, password, environment)
     }
 }
 
@@ -29,7 +30,7 @@ public struct ResticClient: Sendable {
             "HOME=" + NSHomeDirectory(),
             "TMPDIR=" + (ProcessInfo.processInfo.environment["TMPDIR"] ?? "/tmp"),
             "PATH=/usr/bin:/bin",
-        ]
+        ] + repo.environment.map { "\($0.key)=\($0.value)" }
         let result = try await runProcess(
             binary.path, args, environment: environment, killAfter: killAfter)
         return ResticResult(

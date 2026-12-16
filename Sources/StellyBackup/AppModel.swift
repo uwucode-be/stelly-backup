@@ -226,6 +226,9 @@ func describe(_ error: any Error) -> String {
     case RepoError.wrongPassword: "Mot de passe incorrect."
     case RepoError.notARepository: "Ce dossier n'est pas une sauvegarde."
     case RepoError.restic(let text), RestoreError.restic(let text): "restic : \(text.suffix(400))"
+    case RepoError.unreachable: "Le serveur ne répond pas : vérifiez l'adresse et le réseau."
+    case RepoError.badCredentials: "Identifiants S3 refusés : vérifiez la clé d'accès et la clé secrète."
+    case RepoError.unsupported: "Ce type de destination n'est pas encore pris en charge."
     case RestoreError.emptySelection: "Sélectionnez au moins un élément."
     case let error as SpawnError: error.description
     default: error.localizedDescription

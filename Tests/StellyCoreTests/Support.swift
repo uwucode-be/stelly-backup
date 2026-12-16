@@ -72,3 +72,40 @@ final class DiskImage {
 
     deinit { try? detach() }
 }
+
+let minioPath = "/opt/homebrew/bin/minio"
+
+/// A throwaway S3 server on this Mac.
+final class LocalS3: @unchecked Sendable {
+    let endpoint: String
+    let keys = S3Keys(accessKey: "stellytest", secretKey: "stelly-cle-secrete-de-test")
+    private let process = Process()
+
+    init() async throws {
+        let port = Int.random(in: 20000...60000)
+        endpoint = "http://127.0.0.1:\(port)"
+        process.executableURL = URL(filePath: minioPath)
+        process.arguments = ["server", "--quiet", "--address", "127.0.0.1:\(port)",
+                             "--console-address", "127.0.0.1:\(port + 1)", try tempDir().path]
+        process.environment = ["MINIO_ROOT_USER": keys.accessKey, "MINIO_ROOT_PASSWORD": keys.secretKey,
+                               "HOME": NSHomeDirectory()]
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let health = URL(string: endpoint + "/minio/health/live")!
+        for _ in 0..<200 {
+            if let response = try? await URLSession.shared.data(from: health).1 as? HTTPURLResponse,
+               response.statusCode == 200 { return }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        throw CocoaError(.executableLoad)
+    }
+
+    func destination(prefix: String = "mac", readData: Bool = false) -> Destination {
+        .s3(S3Destination(endpoint: endpoint, bucket: "stelly-tests", prefix: prefix,
+                          region: nil, readData: readData))
+    }
+
+    func stop() { if process.isRunning { process.terminate() } }
+    deinit { stop() }
+}
