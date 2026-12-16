@@ -13,9 +13,13 @@ public actor BackupRunner {
     private var pollInterval = Duration.seconds(2)
     private let s3Secrets: any SecretStore
     private var remoteTimeout = Duration.seconds(60)
+    private var probeInterval = Duration.seconds(300)
 
     func setPollInterval(_ interval: Duration) { pollInterval = interval }
     func setRemoteTimeout(_ timeout: Duration) { remoteTimeout = timeout }
+    func setRemoteProbe(every: Duration, timeout: Duration) {
+        (probeInterval, remoteTimeout) = (every, timeout)
+    }
 
     public init(client: ResticClient, secrets: any SecretStore,
                 volumes: any VolumeLocating, journal: Journal,
@@ -94,13 +98,41 @@ public actor BackupRunner {
             }
         }
         defer { watcher.cancel() }
+        // So can a server that goes silent: ask again while it runs, and give up after two misses.
+        let probe = Task { () -> Bool in
+            guard case .s3 = task.destination else { return false }
+            var misses = 0
+            while !Task.isCancelled {
+                do {
+                    try await Task.sleep(for: probeInterval)
+                    try await reach(repo)
+                    misses = 0
+                } catch RepoError.unreachable {
+                    if Task.isCancelled { break }
+                    misses += 1
+                    if misses == 2 {
+                        work.cancel()
+                        return true
+                    }
+                } catch {}
+            }
+            return false
+        }
         (task, record) = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+
+        probe.cancel()
+        if await probe.value, record.status != .success {
+            record.status = .failed
+            record.errors.removeAll { $0 == unreachable }
+            record.errors.insert(unreachable, at: 0)
+        }
 
         // The verdict of the check comes first, ahead of restic's lines and their explanations.
         let headlines = record.errors.filter { $0 == corrupted || $0 == unchecked }
         let others = record.errors.filter { $0 != corrupted && $0 != unchecked }
         record.errors = headlines + explanations(others) + others
-        if record.status == .failed, Task.isCancelled || work.isCancelled || !repositoryReachable(task, repo) {
+        if record.status == .failed, record.errors.first != unreachable,
+           Task.isCancelled || work.isCancelled || !repositoryReachable(task, repo) {
             record.status = .interrupted
         }
         let secretValues = [password, keys?.secretKey].compactMap { $0 }
@@ -229,7 +261,10 @@ func checkArguments(_ destination: Destination, part: Int) -> [String] {
 
 private func explanation(_ error: any Error) -> String {
     switch error {
-    case RepoError.unreachable: "Le serveur ne répond pas."
+    case RepoError.unreachable: unreachable
+    case RepoError.noBucket: "Le bucket S3 n'existe pas."
+    case RepoError.unknownHost: "Adresse du serveur introuvable."
+    case RepoError.wrongRegion: "Région S3 incorrecte."
     case RepoError.badCredentials: "Identifiants S3 refusés."
     case RepoError.wrongPassword: "Mot de passe de la sauvegarde refusé."
     case RepoError.notARepository: "Sauvegarde introuvable à cette adresse."
@@ -237,6 +272,7 @@ private func explanation(_ error: any Error) -> String {
     }
 }
 
+private let unreachable = "Le serveur ne répond pas."
 private let corrupted = "Données corrompues dans la sauvegarde."
 private let unchecked = "Relecture de la sauvegarde impossible."
 

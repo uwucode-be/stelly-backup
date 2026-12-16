@@ -241,6 +241,10 @@ func describe(_ error: any Error) -> String {
     case RepoError.restic(let text), RestoreError.restic(let text): "restic : \(text.suffix(400))"
     case RepoError.unreachable: "Le serveur ne répond pas : vérifiez l'adresse et le réseau."
     case RepoError.badCredentials: "Identifiants S3 refusés : vérifiez la clé d'accès et la clé secrète."
+    case RepoError.noBucket: "Ce bucket n'existe pas : vérifiez son nom."
+    case RepoError.unknownHost: "Serveur introuvable : vérifiez l'adresse."
+    case RepoError.wrongRegion: "Région incorrecte pour ce bucket."
+    case RepoError.alreadyUsed: "Une autre tâche utilise déjà cette sauvegarde."
     case RepoError.unsupported: "Ce type de destination n'est pas encore pris en charge."
     case RestoreError.emptySelection: "Sélectionnez au moins un élément."
     case let error as SpawnError: error.description

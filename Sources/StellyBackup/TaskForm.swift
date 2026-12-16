@@ -59,20 +59,19 @@ final class TaskForm: ObservableObject, Identifiable {
             region: region.isEmpty ? nil : region, readData: readData))
     }
 
-    /// Reaching the service is enough: "no backup there yet" is a success.
     func testConnection() async {
         busy = true
         defer { busy = false }
         connection = "Connexion…"
         do {
             let repo = try Repository.resolve(
-                s3Destination(id: UUID()), volumes: SystemVolumes(), password: "test", s3: keys)
+                s3Destination(id: UUID()), volumes: SystemVolumes(),
+                password: password.isEmpty ? "test" : password, s3: keys)
             try await Repository.attach(repo, client: AppModel.shared.client)
-            connection = "Connexion réussie."
-        } catch RepoError.notARepository, RepoError.wrongPassword {
-            connection = "Connexion réussie."
+            connection = connectionMessage(for: nil, existing: existing)
         } catch {
-            connection = describe(error)
+            connection = (error as? RepoError).flatMap { connectionMessage(for: $0, existing: existing) }
+                ?? describe(error)
         }
     }
 
@@ -82,6 +81,7 @@ final class TaskForm: ObservableObject, Identifiable {
         do {
             let id = UUID()
             let destination = kind == .s3 ? s3Destination(id: id) : try makeDestination(id: id)
+            guard !isUsed(destination, by: model.tasks) else { throw RepoError.alreadyUsed }
             let repo = try Repository.resolve(
                 destination, volumes: model.volumes, password: password, s3: keys)
             if existing {

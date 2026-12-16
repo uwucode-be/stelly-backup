@@ -2,7 +2,19 @@ import Foundation
 
 public enum RepoError: Error, Equatable {
     case volumeAbsent, noVolumeUUID, wrongPassword, notARepository, unsupported
-    case unreachable, badCredentials, restic(String)
+    case unreachable, badCredentials, noBucket, unknownHost, wrongRegion, alreadyUsed, restic(String)
+}
+
+/// restic's English lines, turned into what the person has to fix.
+func repoError(forS3 stderr: String) -> RepoError {
+    let text = stderr.lowercased()
+    func has(_ needles: String...) -> Bool { needles.contains(where: text.contains) }
+    if has("specified bucket does not exist") { return .noBucket }
+    if has("no such host") { return .unknownHost }
+    if has("authorizationheadermalformed", "permanentredirect", "the region") { return .wrongRegion }
+    if has("access denied", "403 forbidden", "invalidaccesskeyid", "signaturedoesnotmatch",
+           "access key id you provided", "signature we calculated") { return .badCredentials }
+    return .restic(stderr)
 }
 
 public enum Repository {
@@ -31,7 +43,7 @@ public enum Repository {
     public static func attach(
         _ repo: ResticRepo, client: ResticClient, timeout: Duration = .seconds(60)
     ) async throws {
-        try await perform(["cat", "config"], repo, client, timeout)
+        try await perform(["cat", "config", "--no-lock"], repo, client, timeout)
     }
 
     /// restic retries a silent server for many minutes: give up when the person is waiting.
@@ -47,18 +59,17 @@ public enum Repository {
         }
         defer { timer.cancel() }
         let result = try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() }
-        if work.isCancelled { throw RepoError.unreachable }
+        // restic keeps retrying a refused request: the reason is in what it wrote before we stopped it.
+        let reason = repoError(forS3: result.stderr)
+        if work.isCancelled {
+            if case .restic = reason { throw RepoError.unreachable }
+            throw reason
+        }
         switch result.exitCode {
         case 0: return
         case 10: throw RepoError.notARepository
         case 12: throw RepoError.wrongPassword
-        default:
-            let text = result.stderr.lowercased()
-            if ["access denied", "invalidaccesskeyid", "signaturedoesnotmatch",
-                "access key id you provided", "signature we calculated"].contains(where: text.contains) {
-                throw RepoError.badCredentials
-            }
-            throw RepoError.restic(result.stderr)
+        default: throw reason
         }
     }
 }

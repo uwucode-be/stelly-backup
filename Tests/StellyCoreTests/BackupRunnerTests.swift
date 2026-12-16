@@ -392,3 +392,32 @@ private func stuckRestic(on command: String) throws -> ResticClient {
     // A manual run may ask: the person is there.
     #expect(try await f.run().0.status == .success)
 }
+
+/// An S3 server that answers once, then goes silent while the backup is running.
+@Test(.timeLimit(.minutes(1))) func silentServerStopsARemoteBackup() async throws {
+    var f = try await Fixture()
+    try f.add("a")
+    f.task.destination = .s3(S3Destination(
+        endpoint: "http://127.0.0.1:9", bucket: "b", prefix: "p", region: nil, readData: false))
+    let keys = MemoryStore()
+    try keys.setS3Keys(S3Keys(accessKey: "a", secretKey: "b"), for: f.task.id)
+    let dir = try tempDir()
+    let script = dir.appending(path: "restic")
+    try Data("""
+    #!/bin/sh
+    case "$1" in
+    cat) if [ -f "\(dir.path)/seen" ]; then exec sleep 60; fi; touch "\(dir.path)/seen" ;;
+    backup) exec sleep 60 ;;
+    esac
+    """.utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    var client = ResticClient(binary: script)
+    client.killAfter = .seconds(1)
+    let runner = BackupRunner(
+        client: client, secrets: f.secrets, volumes: f.volumes, journal: f.journal, s3Secrets: keys)
+    await runner.setRemoteProbe(every: .milliseconds(200), timeout: .seconds(1))
+    let (record, task) = try await runner.run(f.task, trigger: "planning", now: Date())
+    #expect(record.status == .failed)
+    #expect(record.errors.first == "Le serveur ne répond pas.", "\(record.errors)")
+    #expect(task.lastSuccess == nil)
+}

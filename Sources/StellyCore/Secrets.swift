@@ -23,10 +23,14 @@ public struct KeychainError: Error { public let status: OSStatus }
 public struct KeychainStore: SecretStore {
     let service: String
     public init(service: String = "local.stelly.backup") { self.service = service }
+    private static let probeLock = NSLock()
 
     /// True when macOS would show a password window, e.g. after the app was updated.
     /// An automatic run must not sit blocked behind it.
     public func needsAuthorization(_ id: UUID) -> Bool {
+        // The flag is process-wide: two probes must not restore it under each other.
+        Self.probeLock.lock()
+        defer { Self.probeLock.unlock() }
         SecKeychainSetUserInteractionAllowed(false)
         defer { SecKeychainSetUserInteractionAllowed(true) }
         do { _ = try get(id) } catch { return true }

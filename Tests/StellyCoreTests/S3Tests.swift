@@ -57,3 +57,35 @@ private func repo(_ destination: Destination, _ keys: S3Keys) throws -> ResticRe
         try Repository.resolve(destination, volumes: FakeVolumes(list: []), password: "pw")
     }
 }
+
+@Test func commonS3ErrorsAreNamed() {
+    #expect(repoError(forS3: "client.BucketExists: The specified bucket does not exist") == .noBucket)
+    #expect(repoError(forS3: "dial tcp: lookup s3.exemple.invalid: no such host") == .unknownHost)
+    #expect(repoError(forS3: "AuthorizationHeaderMalformed: the region 'x' is wrong") == .wrongRegion)
+    #expect(repoError(forS3: "Stat: 403 Forbidden") == .badCredentials)
+    #expect(repoError(forS3: "autre chose") == .restic("autre chose"))
+}
+
+@Test func connectionTestSaysWhenNoBackupIsThere() {
+    #expect(connectionMessage(for: RepoError.notARepository, existing: true)
+        == "Connexion réussie, mais aucune sauvegarde à cet endroit.")
+    #expect(connectionMessage(for: RepoError.notARepository, existing: false)
+        == "Connexion réussie. Le bucket sera créé s'il n'existe pas.")
+    #expect(connectionMessage(for: nil, existing: true) == "Sauvegarde trouvée.")
+    #expect(connectionMessage(for: RepoError.badCredentials, existing: true) == nil)
+}
+
+/// restic retries these for minutes: the reason must survive the timeout.
+@Test func wrongBucketOrKeyIsNamedAfterTheTimeout() async throws {
+    let server = try await LocalS3()
+    defer { server.stop() }
+    let client = testClient()
+    func attach(_ keys: S3Keys) async throws {
+        let repo = try Repository.resolve(server.destination(), volumes: FakeVolumes(list: []), password: "x", s3: keys)
+        try await Repository.attach(repo, client: client, timeout: .seconds(6))
+    }
+    await #expect(throws: RepoError.noBucket) { try await attach(server.keys) }
+    await #expect(throws: RepoError.badCredentials) {
+        try await attach(S3Keys(accessKey: server.keys.accessKey, secretKey: "mauvaise-cle"))
+    }
+}

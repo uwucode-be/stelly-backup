@@ -56,3 +56,27 @@ public enum Destination: Codable, Equatable, Sendable {
         if case .s3(let s3) = self { try container.encode(s3, forKey: .s3) }
     }
 }
+
+/// Two tasks on one repository would delete each other's versions: retention does not tell them apart.
+public func isUsed(_ destination: Destination, by tasks: [BackupTask]) -> Bool {
+    func identity(_ destination: Destination) -> [String] {
+        func parts(_ path: String) -> [String] { path.split(separator: "/").map(String.init) }
+        return switch destination {
+        case .disk(let d): ["disk", d.volumeUUID] + parts(d.folder)
+        case .smb(let d): ["smb", d.host.lowercased(), d.share.lowercased()] + parts(d.folder)
+        case .s3(let d): ["s3"] + parts(d.endpoint.lowercased()) + [d.bucket] + parts(d.prefix)
+        }
+    }
+    return tasks.contains { identity($0.destination) == identity(destination) }
+}
+
+/// What the "test the connection" button says; nil when the error itself is the answer.
+public func connectionMessage(for error: RepoError?, existing: Bool) -> String? {
+    switch error {
+    case nil, .wrongPassword: "Sauvegarde trouvée."
+    case .notARepository where existing: "Connexion réussie, mais aucune sauvegarde à cet endroit."
+    case .notARepository where !existing, .noBucket where !existing:
+        "Connexion réussie. Le bucket sera créé s'il n'existe pas."
+    default: nil
+    }
+}

@@ -32,3 +32,20 @@ private let smb = Destination.smb(SMBDestination(host: "nas.local", share: "Donn
     #expect(s3.label == "sauvegardes")
     #expect(smb.label == "nas.local/Données")
 }
+
+@Test func twoTasksCannotShareARepository() {
+    func remote(_ endpoint: String, _ prefix: String) -> Destination {
+        .s3(S3Destination(endpoint: endpoint, bucket: "b", prefix: prefix, region: nil, readData: false))
+    }
+    func disk(_ folder: String) -> Destination {
+        .disk(DiskDestination(volumeUUID: "U", volumeName: "V", folder: folder))
+    }
+    var task = makeTask()
+    task.destination = remote("https://S3.example.com/", "mac/docs/")
+    #expect(isUsed(remote("https://s3.example.com", "mac//docs"), by: [task]))
+    #expect(!isUsed(remote("https://s3.example.com", "mac/autre"), by: [task]))
+    #expect(!isUsed(remote("https://s3.example.com", "mac/Docs"), by: [task]))
+    task.destination = disk("StellyBackup/x")
+    #expect(isUsed(disk("StellyBackup/x/"), by: [task]))
+    #expect(!isUsed(disk("StellyBackup/y"), by: [task]))
+}
