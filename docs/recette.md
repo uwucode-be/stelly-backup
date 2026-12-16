@@ -35,3 +35,6 @@ Avancement au 2026-12-16 : ouverture de session, relance après `kill -9` et « 
 Constat : le bandeau « Autoriser… » doit dire « Toujours autoriser » et rester tant que l'accès n'est pas permanent.
 
 **Recette close le 2026-12-16.**
+
+## Défaut trouvé après la recette
+Après une mise à jour de l'app, macOS refuse de la démarrer par l'inscription `SMAppService` (« Launch Constraint Violation », code 78), même après réinscription. Cause probable : signature auto-signée sans identifiant d'équipe. Ouverte à la main, l'app fonctionne. À corriger avant de compter sur le démarrage automatique.
