@@ -83,7 +83,7 @@ final class AppModel: ObservableObject {
 
     /// Lets macOS show its password window, at a moment the person chose.
     func authorize() {
-        locked = locked.filter { (try? secrets.get($0)) == nil }
+        locked = stillLocked(locked, secrets: secrets)
         volumesChanged()
     }
 

@@ -23,3 +23,12 @@ import Testing
     try store.delete(id)
     #expect(try store.get(id) == nil)
 }
+
+@Test func oneTimeAuthorizationKeepsTheTaskLocked() {
+    let store = MemoryStore()
+    let once = UUID(), always = UUID()
+    store.set("a", for: once)
+    store.set("b", for: always)
+    store.lock(once)  // readable when asked, but still asks next time, like "Autoriser"
+    #expect(stillLocked([once, always], secrets: store) == [once])
+}

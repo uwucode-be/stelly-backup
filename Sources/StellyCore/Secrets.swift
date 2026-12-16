@@ -9,6 +9,15 @@ public protocol SecretStore: Sendable {
     func needsAuthorization(_ id: UUID) -> Bool
 }
 
+/// Asks for each password (macOS may show its window), then returns those it would ask
+/// for again: "Autoriser" only lasts once, "Toujours autoriser" is needed.
+public func stillLocked(_ ids: [UUID], secrets: any SecretStore) -> [UUID] {
+    ids.filter {
+        _ = try? secrets.get($0)
+        return secrets.needsAuthorization($0)
+    }
+}
+
 public struct KeychainError: Error { public let status: OSStatus }
 
 public struct KeychainStore: SecretStore {

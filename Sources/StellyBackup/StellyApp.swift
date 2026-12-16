@@ -38,7 +38,8 @@ struct MainView: View {
             if !model.locked.isEmpty {
                 HStack {
                     Image(systemName: "key")
-                    Text("macOS doit autoriser l'accès au mot de passe : sauvegardes automatiques suspendues.")
+                    Text("Sauvegardes automatiques suspendues. Cliquez sur « Autoriser… », "
+                        + "puis choisissez « Toujours autoriser » dans la fenêtre de macOS.")
                     Spacer()
                     Button("Autoriser…") { model.authorize() }
                 }

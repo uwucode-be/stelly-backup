@@ -22,11 +22,16 @@ Utiliser d'abord un dossier de test, pas de vraies données.
 Tout passe. Constats : trousseau redemandé après mise à jour ; case d'un dossier coché invisible une fois dedans ; messages restic en anglais après une interruption ; une tâche ne peut pas être renommée.
 
 # Recette — livraison 2 (disque « uGreen »)
-- [ ] Ouvrir l'app après la mise à jour : autoriser le trousseau (bouton « Autoriser… »), puis « Toujours autoriser ».
-- [ ] « Automatisation… » sur la tâche : cocher « au branchement », renommer « Rcette ».
-- [ ] Éjecter et rebrancher : santé affichée, puis sauvegarde sans rien toucher ; noter la durée et toute demande macOS.
-- [ ] Rebrancher aussitôt : santé seule, pas de nouvelle sauvegarde.
-- [ ] Horaire « toutes les 1 h » ou heure proche : la sauvegarde part seule ; après une veille qui dépasse l'heure, une seule au réveil.
-- [ ] Débrancher pendant une sauvegarde : notification, reprise au rebranchement.
-- [ ] Activer « Lancer à l'ouverture de session », puis redémarrer le Mac (la relance après plantage ne vaut qu'à partir de là) : l'app est là ; `kill -9` : elle revient ; « Quitter » : elle ne revient pas.
-- [ ] Restaurer : la liste des éléments cochés reste visible et se vide après restauration.
+- [x] Ouvrir l'app après la mise à jour : autoriser le trousseau (bouton « Autoriser… »), puis « Toujours autoriser ».
+- [x] « Automatisation… » sur la tâche : cocher « au branchement », renommer « Rcette ».
+- [x] Éjecter et rebrancher : santé affichée, puis sauvegarde sans rien toucher ; noter la durée et toute demande macOS.
+- [x] Rebrancher aussitôt : santé seule, pas de nouvelle sauvegarde.
+- [x] Horaire « toutes les 1 h » ou heure proche : la sauvegarde part seule ; après une veille qui dépasse l'heure, une seule au réveil.
+- [ ] Débrancher pendant une sauvegarde : **non testé**, choix du 2026-12-16 (risque pour les autres données du disque).
+- [x] Activer « Lancer à l'ouverture de session », puis redémarrer le Mac (la relance après plantage ne vaut qu'à partir de là) : l'app est là ; `kill -9` : elle revient ; « Quitter » : elle ne revient pas.
+- [x] Restaurer : la liste des éléments cochés reste visible et se vide après restauration.
+
+Avancement au 2026-12-16 : ouverture de session, relance après `kill -9` et « Quitter » définitif validés. Reste : débranchement en pleine sauvegarde (voir risque).
+Constat : le bandeau « Autoriser… » doit dire « Toujours autoriser » et rester tant que l'accès n'est pas permanent.
+
+**Recette close le 2026-12-16.**
