@@ -16,6 +16,14 @@ cp "$(swift build -c release --scratch-path "$build" --show-bin-path)/StellyBack
 cp -L "$restic" "$app/Contents/Resources/restic"
 chmod u+w "$app/Contents/Resources/restic"
 cp Resources/LICENSE-restic "$app/Contents/Resources/"
+cp Resources/avatar.jpg Resources/mascot.jpg "$app/Contents/Resources/"
+icons="$build/AppIcon.iconset"
+rm -rf "$icons" && mkdir -p "$icons"
+for size in 16 32 128 256 512; do
+    sips -s format png -z $size $size Resources/avatar.jpg --out "$icons/icon_${size}x${size}.png" >/dev/null
+    sips -s format png -z $((size * 2)) $((size * 2)) Resources/avatar.jpg --out "$icons/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$icons" -o "$app/Contents/Resources/AppIcon.icns"
 mkdir -p "$app/Contents/Library/LaunchAgents"
 cp Resources/local.stelly.backup.agent.plist "$app/Contents/Library/LaunchAgents/"
 

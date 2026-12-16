@@ -94,11 +94,13 @@ struct AutomationView: View {
                 Spacer()
                 Button("Annuler", action: cancel)
                 Button("Enregistrer", action: save)
+                    .buttonStyle(PillButtonStyle(primary: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(draft.name.isEmpty)
             }
         }
-        .padding()
-        .frame(width: 460)
+        .padding(24)
+        .frame(width: 480)
+        .themed()
     }
 }

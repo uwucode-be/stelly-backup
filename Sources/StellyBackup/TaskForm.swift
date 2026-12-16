@@ -212,7 +212,7 @@ struct TaskFormView: View {
                     }
                 }
             } else if form.disks.isEmpty {
-                Text("Aucun disque externe utilisable n'est branché.").foregroundStyle(.red)
+                Text("Aucun disque externe utilisable n'est branché.").foregroundStyle(Theme.danger)
             } else {
                 Picker("Disque", selection: $form.volumeUUID) {
                     ForEach(form.disks, id: \.uuid) { Text($0.name).tag($0.uuid) }
@@ -221,24 +221,26 @@ struct TaskFormView: View {
             if form.kind == .disk, !form.existing, !form.unusableDisks.isEmpty {
                 Text("Disques refusés, sans identifiant unique : \(form.unusableDisks.joined(separator: ", ")). "
                     + "Formatez-les en APFS ou Mac OS étendu.")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Theme.warning)
             }
             Stepper("Versions quotidiennes : \(form.retention.daily)", value: $form.retention.daily, in: 1...60)
             Stepper("Hebdomadaires : \(form.retention.weekly)", value: $form.retention.weekly, in: 0...52)
             Stepper("Mensuelles : \(form.retention.monthly)", value: $form.retention.monthly, in: 0...120)
             AutomationFields(draft: form.automation)
             TextField("Mot de passe", text: $form.password).font(.body.monospaced())
-            if let error = form.error { Text(error).foregroundStyle(.red) }
+            if let error = form.error { Text(error).foregroundStyle(Theme.danger) }
             HStack {
                 if form.busy { ProgressView().controlSize(.small) }
                 Spacer()
                 Button("Annuler", action: cancel)
                 Button(form.existing ? "Ouvrir" : "Créer", action: submit)
+                    .buttonStyle(PillButtonStyle(primary: true))
                     .keyboardShortcut(.defaultAction)
                     .disabled(!form.isValid || form.busy)
             }
         }
-        .padding()
-        .frame(width: 560)
+        .padding(24)
+        .frame(width: 580)
+        .themed()
     }
 }

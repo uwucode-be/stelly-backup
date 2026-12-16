@@ -6,7 +6,8 @@ struct RestoreView: View {
     @StateObject private var screen = RestoreScreen()
 
     var body: some View {
-        VStack(alignment: .leading) {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Restaurer").pageTitle()
             HStack {
                 Picker("Tâche", selection: Binding(
                     get: { screen.taskID }, set: { screen.selectTask($0, model: model) })
@@ -54,6 +55,14 @@ struct RestoreView: View {
                         Text(node.size.formatted(.byteCount(style: .file))).foregroundStyle(.secondary)
                     }
                 }
+                .listRowBackground(Color.clear)
+            }
+            .scrollContentBackground(.hidden)
+            .card(padding: 8)
+            .overlay {
+                if screen.nodes.isEmpty && !screen.busy {
+                    Text(screen.taskID == nil ? "Choisissez une tâche pour voir ses fichiers." : "Aucun élément.").foregroundStyle(.secondary)
+                }
             }
             // Ticked items stay visible wherever the person browses.
             ForEach(screen.selection.sorted(), id: \.self) { path in
@@ -70,7 +79,7 @@ struct RestoreView: View {
                     let chosen = choosePaths(directories: true, files: false, multiple: false, prompt: "Restaurer ici")
                     if let parent = chosen.first { screen.restore(to: .newFolder(parent: parent), model: model) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(PillButtonStyle(primary: true))
             }
             .disabled(screen.selection.isEmpty || screen.busy)
         }

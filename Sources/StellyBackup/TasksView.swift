@@ -12,41 +12,24 @@ final class TasksScreen: ObservableObject {
 
 struct TasksView: View {
     @ObservedObject var model: AppModel
-    @StateObject private var screen = TasksScreen()
+    @ObservedObject var screen: TasksScreen
 
     var body: some View {
-        VStack(alignment: .leading) {
-            List(model.tasks) { task in
-                HStack {
-                    VStack(alignment: .leading) {
-                        Text(task.name).font(.headline)
-                        Text("\(task.sources.count) élément(s) → \(task.destination.label)")
-                            .foregroundStyle(.secondary)
-                        if let uuid = task.destination.diskUUID { health(uuid) }
+        VStack(alignment: .leading, spacing: 16) {
+            if model.tasks.isEmpty {
+                empty
+            } else {
+                Text(model.allBackedUp ? "Tout est sauvegardé" : "Des sauvegardes sont à faire")
+                    .pageTitle()
+                    .foregroundStyle(model.allBackedUp ? Theme.cyan : Theme.accent)
+                ScrollView {
+                    VStack(spacing: 12) {
+                        ForEach(model.tasks) { card($0) }
                     }
-                    Spacer()
-                    if !task.recoveryExported {
-                        Button("Exporter la fiche (obligatoire)") { export(task) }
-                            .buttonStyle(.borderedProminent)
-                    } else {
-                        Button("Fiche…") { export(task) }
-                        Button("Automatisation…") { screen.automation = AutomationDraft(task) }
-                        Button(model.running.contains(task.id) ? "En cours…" : "Sauvegarder") {
-                            model.backupNow(task)
-                        }
-                        .disabled(model.running.contains(task.id) || task.sources.isEmpty)
-                    }
-                    Button("Supprimer") { screen.toDelete = task }
-                        .disabled(model.running.contains(task.id))
-                }
-            }
-            HStack {
-                Button("Nouvelle tâche…") { screen.form = TaskForm(existing: false, volumes: model.volumes) }
-                Button("Ajouter une sauvegarde existante…") {
-                    screen.form = TaskForm(existing: true, volumes: model.volumes)
                 }
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .sheet(item: $screen.form) { form in
             TaskFormView(form: form, cancel: { screen.form = nil }) {
                 Task {
@@ -83,6 +66,50 @@ struct TasksView: View {
         }
     }
 
+    private var empty: some View {
+        VStack(spacing: 8) {
+            Image(nsImage: Theme.picture("mascot"))
+                .resizable()
+                .scaledToFit()
+                .frame(maxHeight: 340)
+                .accessibilityHidden(true)
+            Text("Rien à sauvegarder pour l'instant").pageTitle()
+            Text("Créez une tâche pour protéger vos fichiers.").foregroundStyle(.secondary)
+            Button("+ Nouvelle tâche") { screen.form = TaskForm(existing: false, volumes: model.volumes) }
+                .buttonStyle(PillButtonStyle(primary: true))
+                .padding(.top, 8)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func card(_ task: BackupTask) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(task.name).font(.system(size: 17, weight: .semibold))
+            Text("\(task.sources.count) élément(s) → \(task.destination.label)")
+                .foregroundStyle(.secondary)
+            if let uuid = task.destination.diskUUID { health(uuid) }
+            HStack {
+                if !task.recoveryExported {
+                    Button("Exporter la fiche (obligatoire)") { export(task) }
+                        .buttonStyle(PillButtonStyle(primary: true))
+                } else {
+                    Button(model.running.contains(task.id) ? "En cours…" : "Sauvegarder") {
+                        model.backupNow(task)
+                    }
+                    .buttonStyle(PillButtonStyle(primary: true))
+                    .disabled(model.running.contains(task.id) || task.sources.isEmpty)
+                    Button("Automatisation…") { screen.automation = AutomationDraft(task) }
+                    Button("Fiche…") { export(task) }
+                }
+                Spacer()
+                Button("Supprimer") { screen.toDelete = task }
+                    .buttonStyle(PillButtonStyle(color: Theme.danger))
+                    .disabled(model.running.contains(task.id))
+            }
+        }
+        .card()
+    }
+
     @ViewBuilder
     private func health(_ uuid: String) -> some View {
         if let report = model.reports[uuid] {
@@ -91,8 +118,8 @@ struct TasksView: View {
                 + " · SMART \(label(report.smart)) · \(Int(report.freeRatio * 100)) % libre"
                 + " · \(report.date.formatted(date: .abbreviated, time: .shortened))")
                 .font(.caption)
-                .foregroundStyle(report.messages.isEmpty ? Color.secondary : Color.orange)
-            ForEach(report.messages, id: \.self) { Text($0).font(.caption).foregroundStyle(.orange) }
+                .foregroundStyle(report.messages.isEmpty ? Color.secondary : Theme.warning)
+            ForEach(report.messages, id: \.self) { Text($0).font(.caption).foregroundStyle(Theme.warning) }
         }
         if model.volumes.volume(uuid: uuid) != nil {
             Button("Éjecter en sécurité") { model.eject(uuid) }
