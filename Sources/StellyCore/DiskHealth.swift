@@ -12,6 +12,10 @@ public struct HealthReport: Codable, Equatable, Sendable {
     public var writeMBps: Double?
     public var messages: [String]
 
+    public var summary: String {
+        messages.isEmpty ? "Disque correct" : messages.joined(separator: " ")
+    }
+
     /// Only proven damage forbids writing; "could not check" does not.
     public var canWrite: Bool { fileSystem != .bad && write != .bad }
 }

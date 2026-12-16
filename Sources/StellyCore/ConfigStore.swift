@@ -10,6 +10,19 @@ public struct ConfigStore: Sendable {
         return try JSONDecoder().decode([BackupTask].self, from: Data(contentsOf: file))
     }
 
+    private static let lock = NSLock()
+
+    /// Read, change and write as one step: the app and the coordinator both write.
+    @discardableResult
+    public func update(_ change: (inout [BackupTask]) -> Void) throws -> [BackupTask] {
+        try Self.lock.withLock {
+            var tasks = try load()
+            change(&tasks)
+            try save(tasks)
+            return tasks
+        }
+    }
+
     public func save(_ tasks: [BackupTask]) throws {
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
