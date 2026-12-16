@@ -22,12 +22,26 @@ public struct HealthReport: Codable, Equatable, Sendable {
 
 public struct DiskHealth: Sendable {
     var diskutil: String
-    public init(diskutil: String = "/usr/sbin/diskutil") { self.diskutil = diskutil }
+    var verifyTimeout: Duration
+    var infoTimeout: Duration
+    public init(diskutil: String = "/usr/sbin/diskutil",
+                verifyTimeout: Duration = .seconds(1800), infoTimeout: Duration = .seconds(60)) {
+        (self.diskutil, self.verifyTimeout, self.infoTimeout) = (diskutil, verifyTimeout, infoTimeout)
+    }
 
     public func check(_ volume: Volume, now: Date) async -> HealthReport {
         var messages: [String] = []
         let fileSystem = await verify(volume, messages: &messages)
-        let (write, speed) = probe(volume, messages: &messages)
+        var write = CheckState.unavailable
+        var speed: Double?
+        if fileSystem == .bad {
+            // Writing to a damaged file system can make it worse.
+            messages.append("Écriture non testée : système de fichiers en défaut.")
+        } else {
+            let result = await probeWithDeadline(volume)
+            (write, speed) = (result.state, result.speed)
+            messages += result.messages
+        }
         let smart = await smartStatus(volume)
         if smart == .bad { messages.append("Le disque signale une panne matérielle (SMART).") }
 
@@ -42,12 +56,47 @@ public struct DiskHealth: Sendable {
             smart: smart, freeRatio: ratio, writeMBps: speed, messages: messages)
     }
 
-    private func output(_ args: [String]) async -> Data? {
-        try? await runProcess(diskutil, args, environment: ["PATH=/usr/bin:/bin:/usr/sbin:/sbin"]).stdout
+    private struct Probe: Sendable {
+        var state: CheckState
+        var speed: Double?
+        var messages: [String]
+    }
+
+    /// Nil when diskutil fails or does not answer in time.
+    private func output(_ args: [String], timeout: Duration) async -> Data? {
+        let work = Task { [diskutil] in
+            try? await runProcess(
+                diskutil, args, environment: ["PATH=/usr/bin:/bin:/usr/sbin:/sbin"], killAfter: .seconds(2))
+        }
+        let timer = Task {
+            try await Task.sleep(for: timeout)
+            work.cancel()
+        }
+        defer { timer.cancel() }
+        let result = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
+        return work.isCancelled ? nil : result?.stdout
+    }
+
+    /// Disk I/O cannot be interrupted: after a minute, give up on it rather than block every backup.
+    private func probeWithDeadline(_ volume: Volume) async -> Probe {
+        await withCheckedContinuation { continuation in
+            let once = Once()
+            DispatchQueue.global().async {
+                var messages: [String] = []
+                let (state, speed) = probe(volume, messages: &messages)
+                once.run { continuation.resume(returning: Probe(state: state, speed: speed, messages: messages)) }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 60) {
+                once.run {
+                    continuation.resume(returning: Probe(
+                        state: .bad, speed: nil, messages: ["Le disque ne répond plus."]))
+                }
+            }
+        }
     }
 
     private func verify(_ volume: Volume, messages: inout [String]) async -> CheckState {
-        let text = String(decoding: await output(["verifyVolume", volume.url.path]) ?? Data(), as: UTF8.self)
+        let text = String(decoding: await output(["verifyVolume", volume.url.path], timeout: verifyTimeout) ?? Data(), as: UTF8.self)
         let codes = text.matches(of: /File system check exit code is (\d+)/).map { String($0.1) }
         if codes.isEmpty {
             messages.append("Le système de fichiers n'a pas pu être vérifié.")
@@ -59,7 +108,7 @@ public struct DiskHealth: Sendable {
     }
 
     private func smartStatus(_ volume: Volume) async -> CheckState {
-        guard let data = await output(["info", "-plist", volume.url.path]),
+        guard let data = await output(["info", "-plist", volume.url.path], timeout: infoTimeout),
               let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
               let status = (plist as? [String: Any])?["SMARTStatus"] as? String
         else { return .unavailable }
@@ -80,6 +129,8 @@ public struct DiskHealth: Sendable {
             close(descriptor)
             unlink(path)
         }
+        // Before writing: cached pages would let the read-back test memory instead of the disk.
+        _ = fcntl(descriptor, F_NOCACHE, 1)
         let start = Date()
         var done = 0
         while done < bytes.count {
@@ -92,7 +143,6 @@ public struct DiskHealth: Sendable {
         }
         let seconds = max(Date().timeIntervalSince(start), 0.001)
 
-        _ = fcntl(descriptor, F_NOCACHE, 1)
         var back = [UInt8](repeating: 0, count: bytes.count)
         done = 0
         while done < back.count {
@@ -109,6 +159,9 @@ public struct DiskHealth: Sendable {
 
     private func failure(_ code: Int32, messages: inout [String]) -> (CheckState, Double?) {
         switch code {
+        case ENOENT, ENXIO, ENODEV:
+            messages.append("Disque débranché pendant le contrôle.")
+            return (.unavailable, nil)
         case ENOSPC, EDQUOT:
             messages.append("Disque plein : test d'écriture impossible.")
             return (.unavailable, nil)
@@ -119,5 +172,19 @@ public struct DiskHealth: Sendable {
             messages.append("Écriture impossible sur le disque : \(String(cString: strerror(code))).")
             return (.bad, nil)
         }
+    }
+}
+
+/// Lets the first of two callers through.
+private final class Once: @unchecked Sendable {
+    private let lock = NSLock()
+    private var done = false
+
+    func run(_ body: () -> Void) {
+        let first = lock.withLock { () -> Bool in
+            defer { done = true }
+            return !done
+        }
+        if first { body() }
     }
 }

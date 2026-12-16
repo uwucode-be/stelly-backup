@@ -25,6 +25,8 @@ public actor Coordinator {
     /// Designated disks currently plugged in, and the report made since each was plugged in.
     private var connected: Set<String> = []
     private var reports: [String: HealthReport] = [:]
+    /// Bumped at every arrival and departure, to discard answers about an earlier connection.
+    private var generation: [String: Int] = [:]
     private var queued: Set<UUID> = []
     private var jobs: [UUID: Task<Void, Never>] = [:]
     private var last: Task<Void, Never>?
@@ -42,8 +44,10 @@ public actor Coordinator {
         let tasks = (try? store.load()) ?? []
         let designated = Set(tasks.map(\.destination.volumeUUID))
         let present = designated.intersection(volumes.mounted().map(\.uuid))
-        for gone in connected.subtracting(present) { reports[gone] = nil }
+        let departed = connected.subtracting(present)
         let arrived = present.subtracting(connected)
+        for uuid in departed { reports[uuid] = nil }
+        for uuid in departed.union(arrived) { generation[uuid, default: 0] += 1 }
         connected = present
         for uuid in arrived {
             enqueue { await self.checkHealth(uuid, now: now) }
@@ -134,9 +138,15 @@ public actor Coordinator {
     /// Once per connection.
     @discardableResult
     private func checkHealth(_ uuid: String, now: Date) async -> HealthReport? {
-        if let report = reports[uuid] { return report }
         guard let volume = volumes.volume(uuid: uuid) else { return nil }
+        if let report = reports[uuid] { return report }
+        let connection = generation[uuid]
         let report = await health(volume, now)
+        // Pulled (or replugged) during the check: the answer says nothing about the disk now.
+        guard generation[uuid] == connection, volumes.volume(uuid: uuid) != nil else {
+            if volumes.volume(uuid: uuid) == nil { connected.remove(uuid) }
+            return nil
+        }
         reports[uuid] = report
         try? healthStore.save(report)
         emit.yield(.health(report))
@@ -150,7 +160,6 @@ public actor Coordinator {
         }
         let uuid = task.destination.volumeUUID
         guard let report = await checkHealth(uuid, now: now) else { throw RepoError.volumeAbsent }
-        connected.insert(uuid)
         guard report.canWrite else { throw CoordinatorError.unhealthyDisk }
 
         emit.yield(.started(taskID))

@@ -132,3 +132,37 @@ private struct Bench {
     await bench.coordinator.idle()
     #expect(try bench.f.journal.all().isEmpty)
 }
+
+/// A health check during which the disk is pulled out, once.
+private actor YankingHealth {
+    var calls = 0
+    let pull: @Sendable () -> Void
+    init(pull: @escaping @Sendable () -> Void) { self.pull = pull }
+    func check(_ volume: Volume, _ now: Date) -> HealthReport {
+        calls += 1
+        if calls == 1 { pull() }
+        return HealthReport(
+            volumeUUID: volume.uuid, date: now, fileSystem: calls == 1 ? .bad : .ok, write: .ok,
+            smart: .unavailable, freeRatio: 0.5, writeMBps: 1, messages: [])
+    }
+}
+
+@Test func verdictFromAPulledDiskIsDiscarded() async throws {
+    let bench = try await Bench()
+    let disk = bench.disk
+    let health = YankingHealth(pull: {
+        try? FileManager.default.moveItem(at: disk, to: disk.appendingPathExtension("off"))
+    })
+    let healthStore = HealthStore(directory: try tempDir())
+    let coordinator = Coordinator(
+        runner: bench.f.runner, store: bench.store, journal: bench.f.journal, healthStore: healthStore,
+        volumes: bench.f.volumes, health: { await health.check($0, $1) })
+    await coordinator.volumesChanged(now: Date())
+    await coordinator.idle()
+    #expect(healthStore.latest("FAKE") == nil)
+    try bench.plug()
+    await coordinator.volumesChanged(now: Date())
+    await coordinator.idle()
+    #expect(await health.calls == 2)
+    #expect(try bench.f.journal.all().map(\.status) == [.success])
+}

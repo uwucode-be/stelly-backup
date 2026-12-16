@@ -166,7 +166,8 @@ final class AppModel: ObservableObject {
             taskID = record.taskID
         case .health(let report):
             reports[report.volumeUUID] = report
-        case .refused(let id, _):
+        case .refused(let id, let error):
+            if error as? RunError == .keychainLocked, !locked.contains(id) { locked.append(id) }
             running.remove(id)
             taskID = id
         }
@@ -206,6 +207,7 @@ func describe(_ error: any Error) -> String {
     case RunError.recoveryNotExported: "Exportez d'abord la fiche de récupération."
     case RunError.sourceContainsRepository: "Un dossier à sauvegarder contient la sauvegarde elle-même."
     case RunError.noPassword: "Mot de passe introuvable dans le trousseau."
+    case RunError.keychainLocked: "macOS demande une autorisation pour le mot de passe."
     case CoordinatorError.unhealthyDisk: "Le disque est en défaut : rien n'y est écrit."
     case CoordinatorError.unknownTask: "Cette tâche n'existe plus."
     case CoordinatorError.stopped: "L'application se ferme."

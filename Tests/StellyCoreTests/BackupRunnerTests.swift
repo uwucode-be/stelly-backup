@@ -357,4 +357,38 @@ private func stuckRestic(on command: String) throws -> ResticClient {
     #expect(record.status == .success)
     #expect(!record.errors.contains("Données corrompues dans la sauvegarde."))
     #expect(task.lastCheck == nil)
+    // Nothing is deleted after a check that did not finish.
+    #expect(task.lastPrune == nil)
+}
+
+@Test func unreadableCheckIsNotCalledCorruption() async throws {
+    let f = try await Fixture()
+    try f.add("a")
+    let script = try tempDir().appending(path: "restic")
+    try Data("""
+    #!/bin/sh
+    case "$1" in
+    backup) echo '{"message_type":"summary","files_new":1,"files_changed":0,"data_added":1}' ;;
+    check) echo 'Fatal: read error' >&2; exit 1 ;;
+    esac
+    """.utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let runner = BackupRunner(
+        client: ResticClient(binary: script), secrets: f.secrets, volumes: f.volumes, journal: f.journal)
+    let (record, task) = try await runner.run(f.task, trigger: "planning", now: Date())
+    #expect(record.status == .partial)
+    #expect(record.errors.first == "Relecture de la sauvegarde impossible.")
+    #expect(task.lastPrune == nil && task.lastSuccess == nil)
+}
+
+@Test func automaticRunNeverWaitsForAPasswordWindow() async throws {
+    let f = try await Fixture()
+    try f.add("a")
+    f.secrets.lock(f.task.id)
+    await #expect(throws: RunError.keychainLocked) {
+        try await f.runner.run(f.task, trigger: "planning", now: Date())
+    }
+    #expect(try f.journal.all().map(\.status) == [.failed])
+    // A manual run may ask: the person is there.
+    #expect(try await f.run().0.status == .success)
 }

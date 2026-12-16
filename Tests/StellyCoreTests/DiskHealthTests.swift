@@ -97,3 +97,27 @@ private func check(_ volume: Volume, diskutil: String) async -> HealthReport {
     #expect(report.fileSystem == .ok, "\(report.messages)")
     #expect(report.write == .ok)
 }
+
+@Test func damagedFileSystemIsNotWrittenTo() async throws {
+    let report = await check(
+        try folderVolume(), diskutil: try fakeDiskutil(exitLine: "File system check exit code is 8"))
+    #expect(report.write == .unavailable)
+    #expect(report.writeMBps == nil)
+    #expect(!report.canWrite)
+}
+
+@Test func vanishedDiskIsNotReportedBroken() async throws {
+    let gone = Volume(uuid: "FAKE", name: "Gone", url: URL(filePath: "/nulle/part"))
+    let report = await check(gone, diskutil: try fakeDiskutil())
+    #expect(report.write == .unavailable)
+    #expect(report.canWrite)
+}
+
+@Test(.timeLimit(.minutes(1))) func hungDiskutilIsAbandoned() async throws {
+    let script = try tempDir().appending(path: "diskutil")
+    try Data("#!/bin/sh\nexec sleep 120\n".utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let health = DiskHealth(diskutil: script.path, verifyTimeout: .seconds(1), infoTimeout: .seconds(1))
+    let report = await health.check(try folderVolume(), now: Date())
+    #expect(report.fileSystem == .unavailable)
+}

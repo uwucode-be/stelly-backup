@@ -5,6 +5,8 @@ public protocol SecretStore: Sendable {
     func get(_ id: UUID) throws -> String?
     func set(_ value: String, for id: UUID) throws
     func delete(_ id: UUID) throws
+    /// True when reading would put a window in front of the person.
+    func needsAuthorization(_ id: UUID) -> Bool
 }
 
 public struct KeychainError: Error { public let status: OSStatus }
@@ -58,6 +60,9 @@ public final class MemoryStore: SecretStore, @unchecked Sendable {
     private let lock = NSLock()
     private var values: [UUID: String] = [:]
     public init() {}
+    private var lockedIDs: Set<UUID> = []
+    public func lock(_ id: UUID) { lock.withLock { _ = lockedIDs.insert(id) } }
+    public func needsAuthorization(_ id: UUID) -> Bool { lock.withLock { lockedIDs.contains(id) } }
     public func get(_ id: UUID) -> String? { lock.withLock { values[id] } }
     public func set(_ value: String, for id: UUID) { lock.withLock { values[id] = value } }
     public func delete(_ id: UUID) { lock.withLock { values[id] = nil } }

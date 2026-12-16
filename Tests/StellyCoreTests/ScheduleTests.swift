@@ -97,3 +97,10 @@ private func due(_ task: BackupTask, _ records: [RunRecord], _ now: Date) -> Boo
     #expect(!due(task, records, date(20, 23)))
     #expect(due(task, records, date(21, 9)))
 }
+
+@Test func repeatedFailuresBackOffToOnceADay() {
+    let task = scheduled(.everyHours(1))
+    let records = [8, 9, 10].map { attempt(task, .failed, date(10, $0)) }
+    #expect(!due(task, records, date(10, 12)))
+    #expect(due(task, records, date(11, 10)))
+}

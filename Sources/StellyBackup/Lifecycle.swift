@@ -2,6 +2,8 @@ import AppKit
 
 /// Relays macOS events to the model and lets running work stop before quitting.
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var replied = false
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         let workspace = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didMountNotification, NSWorkspace.didUnmountNotification] {
@@ -20,10 +22,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Covers the menu, Cmd-Q and logging out: restic must not outlive the app.
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        replied = false
         Task { @MainActor in
             await AppModel.shared.stop()
-            sender.reply(toApplicationShouldTerminate: true)
+            self.quitNow(sender)
+        }
+        // A disk that no longer answers must not make the app impossible to quit.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(30))
+            self.quitNow(sender)
         }
         return .terminateLater
+    }
+
+    @MainActor private func quitNow(_ sender: NSApplication) {
+        guard !replied else { return }
+        replied = true
+        sender.reply(toApplicationShouldTerminate: true)
     }
 }

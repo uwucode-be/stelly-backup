@@ -28,5 +28,5 @@ Tout passe. Constats : trousseau redemandé après mise à jour ; case d'un doss
 - [ ] Rebrancher aussitôt : santé seule, pas de nouvelle sauvegarde.
 - [ ] Horaire « toutes les 1 h » ou heure proche : la sauvegarde part seule ; après une veille qui dépasse l'heure, une seule au réveil.
 - [ ] Débrancher pendant une sauvegarde : notification, reprise au rebranchement.
-- [ ] Activer « Lancer à l'ouverture de session », redémarrer : l'app est là ; `kill -9` : elle revient ; « Quitter » : elle ne revient pas.
+- [ ] Activer « Lancer à l'ouverture de session », puis redémarrer le Mac (la relance après plantage ne vaut qu'à partir de là) : l'app est là ; `kill -9` : elle revient ; « Quitter » : elle ne revient pas.
 - [ ] Restaurer : la liste des éléments cochés reste visible et se vide après restauration.

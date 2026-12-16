@@ -24,7 +24,7 @@ public func notices(for event: Coordinator.Event, task: BackupTask?) -> [Notice]
         case .failed: outcome = "échec de la sauvegarde"
         case .interrupted: outcome = "sauvegarde interrompue"
         }
-        return [Notice(id: record.id.uuidString, title: "\(record.taskName) : \(outcome)",
+        return [Notice(id: "run-\(record.taskID.uuidString)", title: "\(record.taskName) : \(outcome)",
                        body: record.errors.first ?? "Détails dans le journal.")]
     case .health(let report):
         guard !report.messages.isEmpty else { return [] }

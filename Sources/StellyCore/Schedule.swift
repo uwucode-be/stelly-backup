@@ -8,13 +8,15 @@ public enum Schedule: Codable, Equatable, Sendable {
 }
 
 /// Whether the schedule calls for a run now. A missed run is caught up once, however many
-/// were missed; a failed or interrupted one is retried after an hour.
+/// were missed; a failed or interrupted one is retried after an hour, then daily.
 public func isDue(_ task: BackupTask, records: [RunRecord], now: Date, calendar: Calendar) -> Bool {
     guard let schedule = task.schedule else { return false }
-    let last = records.filter { $0.taskID == task.id }.max { $0.start < $1.start }
-    guard let last else { return true }
-    if last.status == .failed || last.status == .interrupted {
-        return now.timeIntervalSince(last.start) >= 3600
+    let history = records.filter { $0.taskID == task.id }.sorted { $0.start > $1.start }
+    guard let last = history.first else { return true }
+    let failures = history.prefix { $0.status == .failed || $0.status == .interrupted }.count
+    if failures > 0 {
+        // Three in a row is not a passing problem: stop hammering the disk.
+        return now.timeIntervalSince(last.start) >= (failures >= 3 ? 86400 : 3600)
     }
     let wanted: DateComponents
     switch schedule {

@@ -1,7 +1,7 @@
 import Foundation
 
 public enum RunError: Error, Equatable {
-    case alreadyRunning, recoveryNotExported, sourceContainsRepository, noPassword
+    case alreadyRunning, recoveryNotExported, sourceContainsRepository, noPassword, keychainLocked
 }
 
 public actor BackupRunner {
@@ -31,6 +31,8 @@ public actor BackupRunner {
         let password: String
         let repo: ResticRepo
         do {
+            // An automatic run must not sit behind a password window nobody sees.
+            if trigger != "manuel", secrets.needsAuthorization(task.id) { throw RunError.keychainLocked }
             guard let stored = try secrets.get(task.id) else { throw RunError.noPassword }
             password = stored
             repo = try resolve(task, password: stored)
@@ -60,12 +62,10 @@ public actor BackupRunner {
             var (task, record) = (task, record)
             do {
                 try await backup(task, repo: repo, record: &record)
-                if record.status == .success {
-                    try await verify(&task, repo: repo, record: &record, now: now)
-                }
-                // Never after a partial run or a failed check: retention could delete
-                // the last good versions.
-                if record.status == .success {
+                // Never after a partial run, or a check that failed or did not finish:
+                // retention could delete the last good versions.
+                if record.status == .success,
+                   try await verify(&task, repo: repo, record: &record, now: now) {
                     try await forget(&task, repo: repo, record: &record, now: now)
                 }
             } catch {
@@ -84,13 +84,10 @@ public actor BackupRunner {
         defer { watcher.cancel() }
         (task, record) = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
 
-        if record.errors.contains("Données corrompues dans la sauvegarde.") {
-            // Put first, ahead of restic's own lines and any explanation of them.
-            record.errors.removeAll { $0 == "Données corrompues dans la sauvegarde." }
-            record.errors = ["Données corrompues dans la sauvegarde."] + explanations(record.errors) + record.errors
-        } else {
-            record.errors = explanations(record.errors) + record.errors
-        }
+        // The verdict of the check comes first, ahead of restic's lines and their explanations.
+        let headlines = record.errors.filter { $0 == corrupted || $0 == unchecked }
+        let others = record.errors.filter { $0 != corrupted && $0 != unchecked }
+        record.errors = headlines + explanations(others) + others
         if record.status == .failed, Task.isCancelled || work.isCancelled || !repositoryReachable(task, repo) {
             record.status = .interrupted
         }
@@ -113,22 +110,30 @@ public actor BackupRunner {
     }
 
     /// Once a week, reads back a twelfth of the repository.
+    /// False when old versions must not be deleted: check failed or cut short.
     private func verify(_ task: inout BackupTask, repo: ResticRepo,
-                        record: inout RunRecord, now: Date) async throws {
-        if let last = task.lastCheck, now.timeIntervalSince(last) < 7 * 86400 { return }
+                        record: inout RunRecord, now: Date) async throws -> Bool {
+        if let last = task.lastCheck, now.timeIntervalSince(last) < 7 * 86400 { return !Task.isCancelled }
         let part = (task.checkPart ?? 0) % 12
         let result = try await client.run(["check", "--read-data-subset=\(part + 1)/12"], repo: repo)
         if result.exitCode == 0 {
             task.lastCheck = now
             task.checkPart = (part + 1) % 12
-        } else if Task.isCancelled || !repositoryReachable(task, repo) {
+            return !Task.isCancelled
+        }
+        if Task.isCancelled || !repositoryReachable(task, repo) {
             // A vanished disk says nothing about the data: check again next time.
             record.errors.append("Relecture de la sauvegarde interrompue")
-        } else {
+        } else if reportsCorruption(result) {
             record.status = .failed
-            record.errors.append("Données corrompues dans la sauvegarde.")
+            record.errors.append(corrupted)
+            record.errors += errorMessages(result)
+        } else {
+            record.status = .partial
+            record.errors.append(unchecked)
             record.errors += errorMessages(result)
         }
+        return false
     }
 
     private func backup(_ task: BackupTask, repo: ResticRepo, record: inout RunRecord) async throws {
@@ -189,12 +194,23 @@ public actor BackupRunner {
     }
 }
 
+private let corrupted = "Données corrompues dans la sauvegarde."
+private let unchecked = "Relecture de la sauvegarde impossible."
+
+private func reportsCorruption(_ result: ResticResult) -> Bool {
+    let text = (result.lines.map { String(decoding: $0, as: UTF8.self) }.joined(separator: "\n")
+        + result.stderr).lowercased()
+    return ["ciphertext verification failed", "does not match", "damaged", "integrity"]
+        .contains { text.contains($0) }
+}
+
 private func refusal(_ error: RunError) -> String {
     switch error {
     case .noPassword: "Mot de passe introuvable dans le trousseau."
     case .sourceContainsRepository: "Un dossier à sauvegarder contient la sauvegarde elle-même."
     case .alreadyRunning: "Une sauvegarde est déjà en cours."
     case .recoveryNotExported: "La fiche de récupération n'a pas été exportée."
+    case .keychainLocked: "macOS demande une autorisation pour le mot de passe : ouvrez l'application."
     }
 }
 

@@ -66,3 +66,10 @@ private func report(fileSystem: CheckState = .ok, messages: [String] = []) -> He
     #expect(coveringFolder("/a/bc.txt", in: ["/a/b"]) == nil)
     #expect(coveringFolder("/a/b", in: ["/a/b"]) == nil)
 }
+
+@Test func repeatedFailuresReuseOneNotification() {
+    let task = makeTask(sources: ["/a"])
+    let first = notices(for: .finished(record(task, .failed)), task: task)
+    let second = notices(for: .finished(record(task, .failed)), task: task)
+    #expect(first[0].id == second[0].id)
+}
