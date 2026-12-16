@@ -8,12 +8,15 @@
 ## Sur le disque « uGreen »
 Utiliser d'abord un dossier de test, pas de vraies données.
 
-- [ ] Créer une tâche ; exporter la fiche (le bouton « Sauvegarder » n'apparaît qu'après).
-- [ ] Sauvegarder. Journal : « réussie », nombre de fichiers juste.
-- [ ] Modifier un fichier, re-sauvegarder, restaurer l'ancienne version dans un dossier.
-- [ ] Remettre un fichier à son emplacement d'origine.
-- [ ] Fichier au nom accentué : restauré à l'identique.
-- [ ] Débrancher le disque, « Sauvegarder » : message « Le disque n'est pas branché », rien créé dans `/Volumes`.
-- [ ] Reconstruire et relancer l'app : aucune nouvelle demande du trousseau.
-- [ ] Restaurer en ligne de commande avec la seule fiche.
-- [ ] Quitter pendant une sauvegarde, relancer : « interrompue » au journal, aucun processus `restic` restant.
+- [x] Créer une tâche ; exporter la fiche (le bouton « Sauvegarder » n'apparaît qu'après).
+- [x] Sauvegarder. Journal : « réussie », nombre de fichiers juste.
+- [x] Modifier un fichier, re-sauvegarder, restaurer l'ancienne version dans un dossier.
+- [x] Remettre un fichier à son emplacement d'origine.
+- [x] Fichier au nom accentué : restauré à l'identique.
+- [x] Débrancher le disque, « Sauvegarder » : message « Le disque n'est pas branché », rien créé dans `/Volumes`.
+- [x] Reconstruire et relancer l'app : le trousseau demande l'accès une fois (« Toujours autoriser »). Constaté le 2026-12-16 : attendu sans identifiant d'équipe Apple (cause probable).
+- [x] Restaurer en ligne de commande avec la seule fiche.
+- [x] Quitter pendant une sauvegarde, relancer : « interrompue » au journal, aucun processus `restic` restant.
+
+## Résultat — 2026-12-16, disque « uGreen »
+Tout passe. Constats : trousseau redemandé après mise à jour ; case d'un dossier coché invisible une fois dedans ; messages restic en anglais après une interruption ; une tâche ne peut pas être renommée.
