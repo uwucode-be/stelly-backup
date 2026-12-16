@@ -62,7 +62,7 @@ public actor Coordinator {
         let records = (try? journal.all()) ?? []
         let mounted = Set(volumes.mounted().map(\.uuid))
         for task in (try? store.load()) ?? []
-        where task.destination.diskUUID.map(mounted.contains) == true
+        where task.destination.diskUUID.map(mounted.contains) != false
             && isDue(task, records: records, now: now, calendar: .current) {
             schedule(task, trigger: .schedule, now: now)
         }
@@ -158,13 +158,17 @@ public actor Coordinator {
         guard let task = try store.load().first(where: { $0.id == taskID }) else {
             throw CoordinatorError.unknownTask
         }
-        guard let uuid = task.destination.diskUUID else { throw RepoError.unsupported }
-        guard let report = await checkHealth(uuid, now: now) else { throw RepoError.volumeAbsent }
-        guard report.canWrite else { throw CoordinatorError.unhealthyDisk }
+        var summary: String?
+        // Only disks are checked before being written to.
+        if let uuid = task.destination.diskUUID {
+            guard let report = await checkHealth(uuid, now: now) else { throw RepoError.volumeAbsent }
+            guard report.canWrite else { throw CoordinatorError.unhealthyDisk }
+            summary = report.summary
+        }
 
         emit.yield(.started(taskID))
         let (record, updated) = try await runner.run(
-            task, trigger: trigger.rawValue, now: now, health: report.summary)
+            task, trigger: trigger.rawValue, now: now, health: summary)
         try store.update { list in
             guard let i = list.firstIndex(where: { $0.id == taskID }) else { return }
             list[i].lastSuccess = updated.lastSuccess

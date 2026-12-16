@@ -21,3 +21,14 @@ extension S3Destination {
         return variables
     }
 }
+
+public extension SecretStore {
+    /// S3 keys are kept as one secret per task.
+    func s3Keys(for id: UUID) throws -> S3Keys? {
+        try get(id).map { try JSONDecoder().decode(S3Keys.self, from: Data($0.utf8)) }
+    }
+
+    func setS3Keys(_ keys: S3Keys, for id: UUID) throws {
+        try set(String(decoding: JSONEncoder().encode(keys), as: UTF8.self), for: id)
+    }
+}

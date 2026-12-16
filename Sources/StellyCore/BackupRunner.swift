@@ -11,12 +11,17 @@ public actor BackupRunner {
     private let journal: Journal
     private var running: Set<UUID> = []
     private var pollInterval = Duration.seconds(2)
+    private let s3Secrets: any SecretStore
+    private var remoteTimeout = Duration.seconds(60)
 
     func setPollInterval(_ interval: Duration) { pollInterval = interval }
+    func setRemoteTimeout(_ timeout: Duration) { remoteTimeout = timeout }
 
     public init(client: ResticClient, secrets: any SecretStore,
-                volumes: any VolumeLocating, journal: Journal) {
+                volumes: any VolumeLocating, journal: Journal,
+                s3Secrets: any SecretStore = KeychainStore(service: "local.stelly.backup.s3")) {
         (self.client, self.secrets, self.volumes, self.journal) = (client, secrets, volumes, journal)
+        self.s3Secrets = s3Secrets
     }
 
     /// Returns the journal entry and the task with `lastSuccess` / `lastPrune` updated.
@@ -30,12 +35,18 @@ public actor BackupRunner {
         guard task.recoveryExported else { throw RunError.recoveryNotExported }
         let password: String
         let repo: ResticRepo
+        var keys: S3Keys?
         do {
             // An automatic run must not sit behind a password window nobody sees.
             if trigger != "manuel", secrets.needsAuthorization(task.id) { throw RunError.keychainLocked }
             guard let stored = try secrets.get(task.id) else { throw RunError.noPassword }
             password = stored
-            repo = try resolve(task, password: stored)
+            if case .s3 = task.destination {
+                if trigger != "manuel", s3Secrets.needsAuthorization(task.id) { throw RunError.keychainLocked }
+                keys = try s3Secrets.s3Keys(for: task.id)
+                guard keys != nil else { throw RunError.noPassword }
+            }
+            repo = try resolve(task, password: stored, s3: keys)
         } catch let error as RunError {
             // Nobody is watching an automatic run: leave a trace.
             if trigger != "manuel" {
@@ -61,6 +72,7 @@ public actor BackupRunner {
         let work = Task { [task, record] in
             var (task, record) = (task, record)
             do {
+                if case .s3 = task.destination { try await reach(repo) }
                 try await backup(task, repo: repo, record: &record)
                 // Never after a partial run, or a check that failed or did not finish:
                 // retention could delete the last good versions.
@@ -70,7 +82,7 @@ public actor BackupRunner {
                 }
             } catch {
                 record.status = .failed
-                record.errors.append("\(error)")
+                record.errors.append(explanation(error))
             }
             return (task, record)
         }
@@ -91,15 +103,23 @@ public actor BackupRunner {
         if record.status == .failed, Task.isCancelled || work.isCancelled || !repositoryReachable(task, repo) {
             record.status = .interrupted
         }
-        record.errors = record.errors.map { $0.replacingOccurrences(of: password, with: "•••") }
+        let secretValues = [password, keys?.secretKey].compactMap { $0 }
+        record.errors = record.errors.map { line in
+            secretValues.reduce(line) { $0.replacingOccurrences(of: $1, with: "•••") }
+        }
         record.end = Date()
         if record.status == .success { task.lastSuccess = record.end }
         try journal.write(record)
         return (record, task)
     }
 
-    private func resolve(_ task: BackupTask, password: String) throws -> ResticRepo {
-        let repo = try Repository.resolve(task.destination, volumes: volumes, password: password)
+    /// A silent server would keep restic retrying for many minutes: ask first.
+    private func reach(_ repo: ResticRepo) async throws {
+        try await Repository.attach(repo, client: client, timeout: remoteTimeout)
+    }
+
+    private func resolve(_ task: BackupTask, password: String, s3: S3Keys?) throws -> ResticRepo {
+        let repo = try Repository.resolve(task.destination, volumes: volumes, password: password, s3: s3)
         // The task's own repository, and any other one Stelly keeps on the same disk.
         let repositories = [repo.path] + (task.destination.diskUUID.flatMap { volumes.volume(uuid: $0) }
             .map { [$0.url.appending(path: "StellyBackup").path] } ?? [])
@@ -113,9 +133,10 @@ public actor BackupRunner {
     /// False when old versions must not be deleted: check failed or cut short.
     private func verify(_ task: inout BackupTask, repo: ResticRepo,
                         record: inout RunRecord, now: Date) async throws -> Bool {
-        if let last = task.lastCheck, now.timeIntervalSince(last) < 7 * 86400 { return !Task.isCancelled }
+        let days = isS3(task.destination) ? 30.0 : 7.0
+        if let last = task.lastCheck, now.timeIntervalSince(last) < days * 86400 { return !Task.isCancelled }
         let part = (task.checkPart ?? 0) % 12
-        let result = try await client.run(["check", "--read-data-subset=\(part + 1)/12"], repo: repo)
+        let result = try await client.run(checkArguments(task.destination, part: part), repo: repo)
         if result.exitCode == 0 {
             task.lastCheck = now
             task.checkPart = (part + 1) % 12
@@ -169,12 +190,14 @@ public actor BackupRunner {
 
     private func forget(_ task: inout BackupTask, repo: ResticRepo,
                         record: inout RunRecord, now: Date) async throws {
-        let prune = task.lastPrune.map { now.timeIntervalSince($0) > 7 * 86400 } ?? true
+        // Pruning downloads data, which S3 providers bill: less often, and tolerate more waste.
+        let days = isS3(task.destination) ? 30.0 : 7.0
+        let prune = task.lastPrune.map { now.timeIntervalSince($0) > days * 86400 } ?? true
         var args = ["forget", "--tag", "stelly", "--group-by", "",
                     "--keep-daily", "\(task.retention.daily)",
                     "--keep-weekly", "\(task.retention.weekly)",
                     "--keep-monthly", "\(task.retention.monthly)"]
-        if prune { args.append("--prune") }
+        if prune { args += isS3(task.destination) ? ["--prune", "--max-unused", "20%"] : ["--prune"] }
         let result = try await client.run(args, repo: repo)
         if result.exitCode != 0, Task.isCancelled {
             // The files are saved; only the cleanup was stopped.
@@ -189,8 +212,28 @@ public actor BackupRunner {
     }
 
     private func repositoryReachable(_ task: BackupTask, _ repo: ResticRepo) -> Bool {
-        task.destination.diskUUID.map { volumes.volume(uuid: $0) != nil } != false
-            && FileManager.default.fileExists(atPath: repo.path + "/config")
+        // Only a disk can vanish from under restic; a remote failure is a failure.
+        guard let uuid = task.destination.diskUUID else { return true }
+        return volumes.volume(uuid: uuid) != nil && FileManager.default.fileExists(atPath: repo.path + "/config")
+    }
+}
+
+private func isS3(_ destination: Destination) -> Bool {
+    if case .s3 = destination { true } else { false }
+}
+
+func checkArguments(_ destination: Destination, part: Int) -> [String] {
+    if case .s3(let s3) = destination, !s3.readData { return ["check"] }
+    return ["check", "--read-data-subset=\(part + 1)/12"]
+}
+
+private func explanation(_ error: any Error) -> String {
+    switch error {
+    case RepoError.unreachable: "Le serveur ne répond pas."
+    case RepoError.badCredentials: "Identifiants S3 refusés."
+    case RepoError.wrongPassword: "Mot de passe de la sauvegarde refusé."
+    case RepoError.notARepository: "Sauvegarde introuvable à cette adresse."
+    default: "\(error)"
     }
 }
 
