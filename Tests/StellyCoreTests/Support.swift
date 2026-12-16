@@ -57,8 +57,8 @@ final class DiskImage {
         try attach()
     }
 
-    func attach() throws {
-        let data = try hdiutil(["attach", "-plist", "-nobrowse", image.path])
+    func attach(readOnly: Bool = false) throws {
+        let data = try hdiutil(["attach", "-plist", "-nobrowse"] + (readOnly ? ["-readonly"] : []) + [image.path])
         let plist = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
         let entities = plist?["system-entities"] as? [[String: Any]] ?? []
         guard let path = entities.compactMap({ $0["mount-point"] as? String }).first else {
