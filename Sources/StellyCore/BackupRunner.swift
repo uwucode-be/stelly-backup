@@ -121,7 +121,8 @@ public actor BackupRunner {
         if result.exitCode == 0 {
             task.lastCheck = now
             task.checkPart = (part + 1) % 12
-        } else if Task.isCancelled {
+        } else if Task.isCancelled || !repositoryReachable(task, repo) {
+            // A vanished disk says nothing about the data: check again next time.
             record.errors.append("Relecture de la sauvegarde interrompue")
         } else {
             record.status = .failed

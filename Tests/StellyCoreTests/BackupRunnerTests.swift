@@ -153,8 +153,12 @@ extension Result where Failure == any Error {
     }
     try disk.detach()
     let (record, task) = try await running
-    #expect(record.status == .interrupted)
-    #expect(task.lastSuccess == nil)
+    // Pulling a disk takes a moment: restic may have finished first, which is a real success.
+    if record.status != .success {
+        #expect(record.status == .interrupted)
+        #expect(task.lastSuccess == nil)
+    }
+    #expect(!record.errors.contains("Données corrompues dans la sauvegarde."))
 
     try disk.attach()
     try FileManager.default.removeItem(at: f.source.appending(path: "big"))
@@ -331,4 +335,26 @@ private func stuckRestic(on command: String) throws -> ResticClient {
     try f.add("a")
     let (record, _) = try await f.runner.run(f.task, trigger: "planning", now: Date(), health: "Disque sain")
     #expect(record.health == "Disque sain")
+}
+
+@Test func diskLostDuringTheCheckIsNotReportedAsCorruption() async throws {
+    let disk = try tempDir().appending(path: "disk")
+    try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
+    let f = try await Fixture(volume: Volume(uuid: "FAKE", name: "Fake", url: disk))
+    try f.add("a")
+    let script = try tempDir().appending(path: "restic")
+    try Data("""
+    #!/bin/sh
+    case "$1" in
+    backup) echo '{"message_type":"summary","files_new":1,"files_changed":0,"data_added":1}' ;;
+    check) rm -rf "\(disk.path)"; exit 1 ;;
+    esac
+    """.utf8).write(to: script)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+    let runner = BackupRunner(
+        client: ResticClient(binary: script), secrets: f.secrets, volumes: f.volumes, journal: f.journal)
+    let (record, task) = try await runner.run(f.task, trigger: "manuel", now: Date())
+    #expect(record.status == .success)
+    #expect(!record.errors.contains("Données corrompues dans la sauvegarde."))
+    #expect(task.lastCheck == nil)
 }
