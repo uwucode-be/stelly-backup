@@ -27,6 +27,12 @@ public struct BackupTask: Codable, Identifiable, Equatable, Sendable {
     public var recoveryExported: Bool
     public var lastSuccess: Date?
     public var lastPrune: Date?
+    // Added by delivery 2: optional, so earlier configurations still load.
+    public var schedule: Schedule?
+    public var runOnConnect: Bool?
+    public var staleAfterDays: Int?
+    public var lastCheck: Date?
+    public var checkPart: Int?
 
     public init(id: UUID = UUID(), name: String, sources: [String],
                 excludes: [String] = [".Trash", ".DS_Store", "Library/Caches"],
