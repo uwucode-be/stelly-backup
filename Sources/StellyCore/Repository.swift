@@ -2,7 +2,7 @@ import Foundation
 
 public enum RepoError: Error, Equatable {
     case volumeAbsent, noVolumeUUID, wrongPassword, notARepository, unsupported
-    case unreachable, badCredentials, noBucket, unknownHost, wrongRegion, alreadyUsed, badShareCredentials, restic(String)
+    case unreachable, badCredentials, noBucket, unknownHost, wrongRegion, alreadyUsed, badShareCredentials, badFolder, restic(String)
 }
 
 /// restic's English lines, turned into what the person has to fix.
@@ -31,6 +31,7 @@ public enum Repository {
             guard let s3 else { throw RepoError.badCredentials }
             return ResticRepo(path: d.repositoryPath, password: password, environment: d.environment(s3))
         case .smb(let d):
+            guard !d.folder.split(separator: "/").contains("..") else { throw RepoError.badFolder }
             guard let share else { throw RepoError.unreachable }
             return ResticRepo(path: share.appending(path: d.folder).path, password: password)
         }

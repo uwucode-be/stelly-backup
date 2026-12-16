@@ -72,6 +72,11 @@ final class TaskForm: ObservableObject, Identifiable {
         return .smb(SMBDestination(host: clean(server), share: clean(share), user: user, folder: folder))
     }
 
+    private var mountedAlready: Bool {
+        guard kind == .smb, case .smb(let d) = smbDestination(id: UUID()) else { return false }
+        return SystemShares().mounted(d) != nil
+    }
+
     private var smbPassword: String? { kind == .smb ? sharePassword : nil }
 
     /// A new folder per task, inside the one the person chose.
@@ -86,15 +91,20 @@ final class TaskForm: ObservableObject, Identifiable {
         busy = true
         defer { busy = false }
         connection = "Connexion…"
+        // Asked before the test mounts it.
+        let checked = !mountedAlready
         do {
             let destination = kind == .smb ? smbDestination(id: UUID()) : s3Destination(id: UUID())
             let repo = try await Repository.open(
                 destination, volumes: SystemVolumes(), password: password.isEmpty ? "test" : password,
                 s3: keys, smbPassword: smbPassword)
             try await Repository.attach(repo, client: AppModel.shared.client)
-            connection = connectionMessage(for: nil, existing: existing, bucket: kind == .s3)
+            connection = connectionMessage(
+                for: nil, existing: existing, bucket: kind == .s3, passwordChecked: checked)
         } catch {
-            connection = (error as? RepoError).flatMap { connectionMessage(for: $0, existing: existing, bucket: kind == .s3) }
+            connection = (error as? RepoError).flatMap {
+                connectionMessage(for: $0, existing: existing, bucket: kind == .s3, passwordChecked: checked)
+            }
                 ?? describe(error)
         }
     }
@@ -110,6 +120,7 @@ final class TaskForm: ObservableObject, Identifiable {
             case .smb: smbDestination(id: id)
             }
             guard !isUsed(destination, by: model.tasks) else { throw RepoError.alreadyUsed }
+            let unchecked = mountedAlready
             let repo = try await Repository.open(
                 destination, volumes: model.volumes, password: password, s3: keys, smbPassword: smbPassword)
             if existing {
@@ -127,6 +138,10 @@ final class TaskForm: ObservableObject, Identifiable {
                 destination: destination, retention: retention)
             automation.apply(to: &task)
             try model.update { $0.append(task) }
+            if unchecked {
+                model.message = "Partage déjà monté : son mot de passe n'a pas été vérifié. "
+                    + "Éjectez le partage puis sauvegardez pour le vérifier."
+            }
             return task
         } catch {
             self.error = describe(error)

@@ -31,6 +31,8 @@ public actor Coordinator {
     private var jobs: [UUID: Task<Void, Never>] = [:]
     private var last: Task<Void, Never>?
     private var stopped = false
+    /// Unreachable servers are not journalled, so their retries are spaced here.
+    private var waiting: [UUID: (misses: Int, until: Date)] = [:]
 
     public init(runner: BackupRunner, store: ConfigStore, journal: Journal, healthStore: HealthStore,
                 volumes: any VolumeLocating,
@@ -63,6 +65,7 @@ public actor Coordinator {
         let mounted = Set(volumes.mounted().map(\.uuid))
         for task in (try? store.load()) ?? []
         where task.destination.diskUUID.map(mounted.contains) != false
+            && waiting[task.id].map({ now >= $0.until }) != false
             && isDue(task, records: records, now: now, calendar: .current) {
             schedule(task, trigger: .schedule, now: now)
         }
@@ -103,7 +106,10 @@ public actor Coordinator {
         enqueue {
             do {
                 try await self.perform(task.id, trigger: trigger, now: now)
-            } catch CoordinatorError.unhealthyDisk, RepoError.volumeAbsent, RepoError.unreachable {
+                await self.reached(task.id)
+            } catch RepoError.unreachable {
+                await self.missed(task.id, now: now)
+            } catch CoordinatorError.unhealthyDisk, RepoError.volumeAbsent {
                 // The health event already tells why; an absent disk or server just waits.
             } catch {
                 await self.report(.refused(task.id, error))
@@ -133,6 +139,11 @@ public actor Coordinator {
     }
 
     private func done(_ id: UUID) { queued.remove(id) }
+    private func reached(_ id: UUID) { waiting[id] = nil }
+    private func missed(_ id: UUID, now: Date) {
+        let misses = waiting[id]?.misses ?? 0
+        waiting[id] = (misses + 1, now.addingTimeInterval([300, 900, 3600][min(misses, 2)]))
+    }
     private func report(_ event: Event) { emit.yield(event) }
 
     /// Once per connection.

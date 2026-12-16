@@ -20,12 +20,18 @@ func matches(mountedFrom: String, type: String, destination: SMBDestination) -> 
 }
 
 /// The Finder, Bonjour and people write the same server three ways.
-private func normalized(host: String) -> String {
+func normalized(host: String) -> String {
     var host = (host.removingPercentEncoding ?? host).lowercased()
     for suffix in [".", "._smb._tcp.local", ".local"] where host.hasSuffix(suffix) {
         host.removeLast(suffix.count)
     }
     return host
+}
+
+/// A server that answered "no" must be heard about, and not be asked again every minute.
+func mountError(_ code: Int32) -> RepoError {
+    // NetFS.h: password expired (-5045, -5046), account restricted (-5999), no such share (-5998, -6003).
+    [EAUTH, EACCES, EPERM, -5999, -5045, -5046, -5998, -6003].contains(code) ? .badShareCredentials : .unreachable
 }
 
 func shareURL(_ destination: SMBDestination) -> URL? {
@@ -42,8 +48,7 @@ public struct SystemShares: ShareMounting {
         if let found = mounted(destination) { return found }
         let code = await mount(destination, password: password)
         if let found = mounted(destination) { return found }
-        if [EAUTH, EACCES, EPERM].contains(code) { throw RepoError.badShareCredentials }
-        throw RepoError.unreachable
+        throw mountError(code)
     }
 
     public func holds(_ url: URL, _ destination: SMBDestination) -> Bool {
@@ -53,7 +58,8 @@ public struct SystemShares: ShareMounting {
                        destination: destination)
     }
 
-    private func mounted(_ destination: SMBDestination) -> URL? {
+    /// A mounted share is reused as it is: the password is then not checked.
+    public func mounted(_ destination: SMBDestination) -> URL? {
         var list: UnsafeMutablePointer<statfs>?
         let count = getmntinfo_r_np(&list, MNT_NOWAIT)
         guard count > 0, let list else { return nil }

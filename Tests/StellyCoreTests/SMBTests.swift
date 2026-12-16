@@ -29,8 +29,10 @@ private let nas = SMBDestination(host: "Syn-HappyHouse.local", share: "Sauvegard
 private final class FakeShares: ShareMounting, @unchecked Sendable {
     let root: URL
     var error: RepoError?
+    var attempts = 0
     init(_ root: URL) { self.root = root }
     func mountPoint(_ d: SMBDestination, password: String) async throws -> URL {
+        attempts += 1
         if let error { throw error }
         return root
     }
@@ -75,6 +77,7 @@ private struct SMBBench {
     var bench = try await SMBBench()
     try bench.f.add("a")
     bench.shares.error = .unreachable
+    bench.shares.attempts = 0  // creating the repository mounted it once
     bench.f.task.schedule = .everyHours(1)
     let store = ConfigStore(directory: try tempDir())
     try store.save([bench.f.task])
@@ -82,8 +85,13 @@ private struct SMBBench {
         runner: bench.runner(), store: store, journal: bench.f.journal,
         healthStore: HealthStore(directory: try tempDir()), volumes: FakeVolumes(list: []),
         health: { volume, now in await DiskHealth(diskutil: "/nulle/part").check(volume, now: now) })
-    await coordinator.tick(now: Date())
-    await coordinator.idle()
+    let start = Date()
+    // One attempt, then spaced out: 5 minutes, then 15.
+    for (seconds, expected) in [(0, 1), (60, 1), (301, 2), (600, 2), (1300, 3)] {
+        await coordinator.tick(now: start.addingTimeInterval(Double(seconds)))
+        await coordinator.idle()
+        #expect(bench.shares.attempts == expected, "à \(seconds) s")
+    }
     #expect(try bench.f.journal.all().isEmpty)
 }
 
@@ -127,4 +135,30 @@ private struct SMBBench {
     #expect(sheet.contains("smb://Syn-HappyHouse.local/Sauvegardes%20%C3%A9t%C3%A9"))
     #expect(sheet.contains("restic -r \"/Volumes/Sauvegardes été/repo\" restore latest"))
     #expect(sheet.contains("s3cret"))
+}
+
+@Test func refusalsFromTheServerAreNotSilent() {
+    for code in [EAUTH, EACCES, EPERM, -5999, -5045, -5046, -5998, -6003] {
+        #expect(mountError(Int32(code)) == .badShareCredentials, "\(code)")
+    }
+    #expect(mountError(ETIMEDOUT) == .unreachable)
+    #expect(mountError(EHOSTUNREACH) == .unreachable)
+}
+
+@Test func theSameShareWrittenTwoWaysIsAlreadyUsed() {
+    var task = makeTask()
+    task.destination = .smb(SMBDestination(host: "nas.local", share: "home", user: "a", folder: "x"))
+    #expect(isUsed(.smb(SMBDestination(host: "NAS", share: "Home", user: "b", folder: "x/")), by: [task]))
+}
+
+@Test func aFolderCannotLeaveTheShare() throws {
+    let out = Destination.smb(SMBDestination(host: "nas", share: "home", user: "a", folder: "a/../../x"))
+    #expect(throws: RepoError.badFolder) {
+        try Repository.resolve(out, volumes: FakeVolumes(list: []), password: "pw", share: try tempDir())
+    }
+}
+
+@Test func connectionTestAdmitsAnUncheckedPassword() {
+    #expect(connectionMessage(for: .notARepository, existing: false, bucket: false, passwordChecked: false)
+        == "Connexion réussie. Partage déjà monté : le mot de passe n'a pas été vérifié.")
 }

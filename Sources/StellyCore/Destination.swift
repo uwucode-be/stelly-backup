@@ -63,7 +63,7 @@ public func isUsed(_ destination: Destination, by tasks: [BackupTask]) -> Bool {
         func parts(_ path: String) -> [String] { path.split(separator: "/").map(String.init) }
         return switch destination {
         case .disk(let d): ["disk", d.volumeUUID] + parts(d.folder)
-        case .smb(let d): ["smb", d.host.lowercased(), d.share.lowercased()] + parts(d.folder)
+        case .smb(let d): ["smb", normalized(host: d.host), d.share.lowercased()] + parts(d.folder)
         case .s3(let d): ["s3"] + parts(d.endpoint.lowercased()) + [d.bucket] + parts(d.prefix)
         }
     }
@@ -71,12 +71,14 @@ public func isUsed(_ destination: Destination, by tasks: [BackupTask]) -> Bool {
 }
 
 /// What the "test the connection" button says; nil when the error itself is the answer.
-public func connectionMessage(for error: RepoError?, existing: Bool, bucket: Bool = true) -> String? {
-    switch error {
+public func connectionMessage(for error: RepoError?, existing: Bool, bucket: Bool = true, passwordChecked: Bool = true) -> String? {
+    let message: String? = switch error {
     case nil, .wrongPassword: "Sauvegarde trouvée."
     case .notARepository where existing: "Connexion réussie, mais aucune sauvegarde à cet endroit."
     case .notARepository where !existing, .noBucket where !existing:
         bucket ? "Connexion réussie. Le bucket sera créé s'il n'existe pas." : "Connexion réussie."
     default: nil
     }
+    return passwordChecked ? message
+        : message.map { $0 + " Partage déjà monté : le mot de passe n'a pas été vérifié." }
 }

@@ -264,6 +264,7 @@ func describe(_ error: any Error) -> String {
     case RepoError.wrongRegion: "Région incorrecte pour ce bucket."
     case RepoError.alreadyUsed: "Une autre tâche utilise déjà cette sauvegarde."
     case RepoError.unsupported: "Ce type de destination n'est pas encore pris en charge."
+    case RepoError.badFolder: "Le dossier ne peut pas contenir « .. »."
     case RepoError.badShareCredentials:
         "Le partage refuse la connexion : vérifiez l'utilisateur et le mot de passe."
     case RestoreError.emptySelection: "Sélectionnez au moins un élément."
