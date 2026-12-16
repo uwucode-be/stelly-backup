@@ -40,3 +40,15 @@ Constat : le bandeau « Autoriser… » doit dire « Toujours autoriser » et re
 Après une mise à jour de l'app, macOS refuse de la démarrer par l'inscription `SMAppService` (« Launch Constraint Violation », code 78), même après réinscription. Cause probable : signature auto-signée sans identifiant d'équipe. Ouverte à la main, l'app fonctionne. À corriger avant de compter sur le démarrage automatique.
 
 **Corrigé le 2026-12-16 :** l'ouverture de session passe par `~/Library/LaunchAgents/local.stelly.backup.login.plist`. Vérifié : démarrage, relance après `kill -9`, démarrage d'une nouvelle version signée, « Quitter » définitif. Pas encore vérifié avec ce fichier : un redémarrage du Mac.
+
+## Livraison 3, partie S3 (2026-12-16, serveur MinIO local)
+
+- [x] Création d'une tâche S3 et sauvegarde manuelle.
+- [x] Restauration depuis l'app : le fichier s'ouvre.
+- [x] Serveur éteint : « Le serveur ne répond pas. » au bout de 60 s, inscrit au journal.
+- [x] Restauration en ligne de commande avec la seule fiche.
+- [ ] Sauvegarde planifiée (serveur allumé, puis éteint).
+- [ ] Coupure pendant une sauvegarde.
+- [ ] Mise à jour de l'app : autorisation du trousseau.
+
+Non couvert sans fournisseur S3 : HTTPS, région, lenteur réseau, coût.
