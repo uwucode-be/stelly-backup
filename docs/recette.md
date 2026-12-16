@@ -52,3 +52,13 @@ Après une mise à jour de l'app, macOS refuse de la démarrer par l'inscription
 - [x] Mise à jour de l'app : demande d'autorisation signalée par une bannière, sauvegarde possible après.
 
 Non couvert sans fournisseur S3 : HTTPS, région, lenteur réseau, coût.
+
+## Livraison 3, partie SMB (2026-12-16, NAS Syn-HappyHouse, partage « home »)
+
+- [x] Partage éjecté : la sauvegarde manuelle le remonte seule.
+- [x] Restauration depuis l'app.
+- [x] Restauration en ligne de commande avec la seule fiche.
+- [x] Sauvegarde planifiée.
+- [x] NAS injoignable, partage resté monté (Wi-Fi coupé à l'heure prévue) : ni notification ni échec au journal, sauvegarde passée seule au retour du réseau (prévue 22:03, lancée 22:09). Défaut trouvé au premier essai et corrigé : échec « mot de passe refusé » alors que le NAS ne répondait pas.
+- [ ] Coupure pendant une sauvegarde (testée avec restic seul, voir `essai-smb.md`, pas avec l'app).
+- [ ] Demande de trousseau après mise à jour, pour le mot de passe SMB (non observée ; comportement vérifié côté S3).
