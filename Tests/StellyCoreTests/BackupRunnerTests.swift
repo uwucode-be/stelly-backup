@@ -254,3 +254,81 @@ private func stuckRestic(on command: String) throws -> ResticClient {
     f.task.sources = [other.path]
     await #expect(throws: RunError.sourceContainsRepository) { try await f.run() }
 }
+
+@Test func firstSuccessChecksPartOneThenWaitsAWeek() async throws {
+    var f = try await Fixture()
+    try f.add("a")
+    let now = Date()
+    f.task = try await f.run(now: now).1
+    #expect(f.task.checkPart == 1)
+    #expect(f.task.lastCheck != nil)
+    f.task = try await f.run(now: now + 86400).1
+    #expect(f.task.checkPart == 1)
+    f.task = try await f.run(now: now + 8 * 86400).1
+    #expect(f.task.checkPart == 2)
+}
+
+@Test func partRotatesAfterTwelve() async throws {
+    var f = try await Fixture()
+    try f.add("a")
+    f.task.checkPart = 11
+    #expect(try await f.run().1.checkPart == 0)
+}
+
+@Test func corruptPackFailsAndSkipsForget() async throws {
+    var f = try await Fixture()
+    f.task.retention = Retention(daily: 1, weekly: 0, monthly: 0)
+    try f.addRandom("a", megabytes: 1)
+    f.task = try await f.run().1
+    let lastSuccess = f.task.lastSuccess
+    let data = try URL(filePath: f.repo().path).appending(path: "data")
+    for name in FileManager.default.subpaths(atPath: data.path)! where name.utf8.count > 64 {
+        let pack = data.appending(path: name)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: pack.path)
+        var bytes = try Data(contentsOf: pack)
+        bytes[bytes.count / 2] ^= 0xFF
+        try bytes.write(to: pack)
+    }
+    // Each check reads one twelfth of the packs: walk the twelfths until a damaged one is read.
+    var record: RunRecord?
+    var count = 0
+    for part in 0..<12 where record?.status != .failed {
+        f.task.checkPart = part
+        f.task.lastCheck = nil
+        count = try await f.snapshotCount()
+        let result = try await f.run()
+        record = result.0
+        if record?.status == .failed {
+            #expect(result.1.lastSuccess == f.task.lastSuccess)
+        } else {
+            f.task = result.1
+        }
+    }
+    #expect(record?.status == .failed)
+    #expect(record?.errors.first == "Données corrompues dans la sauvegarde.")
+    #expect(try await f.snapshotCount() == count + 1)
+    #expect(lastSuccess != nil)
+}
+
+@Test func scheduledRefusalIsJournalled() async throws {
+    let f = try await Fixture()
+    f.secrets.delete(f.task.id)
+    await #expect(throws: RunError.noPassword) {
+        try await f.runner.run(f.task, trigger: "planning", now: Date())
+    }
+    #expect(try f.journal.all().map(\.status) == [.failed])
+}
+
+@Test func manualRefusalIsNot() async throws {
+    let f = try await Fixture()
+    f.secrets.delete(f.task.id)
+    await #expect(throws: RunError.noPassword) { try await f.run() }
+    #expect(try f.journal.all().isEmpty)
+}
+
+@Test func healthSummaryIsRecorded() async throws {
+    let f = try await Fixture()
+    try f.add("a")
+    let (record, _) = try await f.runner.run(f.task, trigger: "planning", now: Date(), health: "Disque sain")
+    #expect(record.health == "Disque sain")
+}

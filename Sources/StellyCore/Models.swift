@@ -62,6 +62,8 @@ public struct RunRecord: Codable, Identifiable, Sendable {
     public var filesChanged = 0
     public var bytesAdded: Int64 = 0
     public var errors: [String] = []
+    /// Summary of the disk check done before this run.
+    public var health: String?
 
     public init(taskID: UUID, taskName: String, trigger: String, start: Date, status: RunStatus) {
         self.taskID = taskID

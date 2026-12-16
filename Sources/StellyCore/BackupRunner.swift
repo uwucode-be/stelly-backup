@@ -20,19 +20,30 @@ public actor BackupRunner {
     }
 
     /// Returns the journal entry and the task with `lastSuccess` / `lastPrune` updated.
-    public func run(_ task: BackupTask, trigger: String, now: Date) async throws -> (RunRecord, BackupTask) {
+    public func run(
+        _ task: BackupTask, trigger: String, now: Date, health: String? = nil
+    ) async throws -> (RunRecord, BackupTask) {
         // Inserted before the first await: the actor is reentrant.
         guard running.insert(task.id).inserted else { throw RunError.alreadyRunning }
         defer { running.remove(task.id) }
 
         guard task.recoveryExported else { throw RunError.recoveryNotExported }
-        guard let password = try secrets.get(task.id) else { throw RunError.noPassword }
-        let repo = try Repository.resolve(task.destination, volumes: volumes, password: password)
-        // The task's own repository, and any other one Stelly keeps on the same disk.
-        let repositories = [repo.path] + (volumes.volume(uuid: task.destination.volumeUUID)
-            .map { [$0.url.appending(path: "StellyBackup").path] } ?? [])
-        if task.sources.contains(where: { source in repositories.contains { overlaps(source, $0) } }) {
-            throw RunError.sourceContainsRepository
+        let password: String
+        let repo: ResticRepo
+        do {
+            guard let stored = try secrets.get(task.id) else { throw RunError.noPassword }
+            password = stored
+            repo = try resolve(task, password: stored)
+        } catch let error as RunError {
+            // Nobody is watching an automatic run: leave a trace.
+            if trigger != "manuel" {
+                var record = RunRecord(
+                    taskID: task.id, taskName: task.name, trigger: trigger, start: now, status: .failed)
+                record.end = now
+                record.errors = [refusal(error)]
+                try journal.write(record)
+            }
+            throw error
         }
 
         let activity = ProcessInfo.processInfo.beginActivity(
@@ -42,13 +53,18 @@ public actor BackupRunner {
         var task = task
         var record = RunRecord(
             taskID: task.id, taskName: task.name, trigger: trigger, start: now, status: .running)
+        record.health = health
         try journal.write(record)
 
         let work = Task { [task, record] in
             var (task, record) = (task, record)
             do {
                 try await backup(task, repo: repo, record: &record)
-                // Never after a partial run: retention could delete the last complete versions.
+                if record.status == .success {
+                    try await verify(&task, repo: repo, record: &record, now: now)
+                }
+                // Never after a partial run or a failed check: retention could delete
+                // the last good versions.
                 if record.status == .success {
                     try await forget(&task, repo: repo, record: &record, now: now)
                 }
@@ -68,15 +84,50 @@ public actor BackupRunner {
         defer { watcher.cancel() }
         (task, record) = await withTaskCancellationHandler { await work.value } onCancel: { work.cancel() }
 
+        if record.errors.contains("Données corrompues dans la sauvegarde.") {
+            // Put first, ahead of restic's own lines and any explanation of them.
+            record.errors.removeAll { $0 == "Données corrompues dans la sauvegarde." }
+            record.errors = ["Données corrompues dans la sauvegarde."] + explanations(record.errors) + record.errors
+        } else {
+            record.errors = explanations(record.errors) + record.errors
+        }
         if record.status == .failed, Task.isCancelled || work.isCancelled || !repositoryReachable(task, repo) {
             record.status = .interrupted
         }
-        record.errors = explanations(record.errors) + record.errors
         record.errors = record.errors.map { $0.replacingOccurrences(of: password, with: "•••") }
         record.end = Date()
         if record.status == .success { task.lastSuccess = record.end }
         try journal.write(record)
         return (record, task)
+    }
+
+    private func resolve(_ task: BackupTask, password: String) throws -> ResticRepo {
+        let repo = try Repository.resolve(task.destination, volumes: volumes, password: password)
+        // The task's own repository, and any other one Stelly keeps on the same disk.
+        let repositories = [repo.path] + (volumes.volume(uuid: task.destination.volumeUUID)
+            .map { [$0.url.appending(path: "StellyBackup").path] } ?? [])
+        if task.sources.contains(where: { source in repositories.contains { overlaps(source, $0) } }) {
+            throw RunError.sourceContainsRepository
+        }
+        return repo
+    }
+
+    /// Once a week, reads back a twelfth of the repository.
+    private func verify(_ task: inout BackupTask, repo: ResticRepo,
+                        record: inout RunRecord, now: Date) async throws {
+        if let last = task.lastCheck, now.timeIntervalSince(last) < 7 * 86400 { return }
+        let part = (task.checkPart ?? 0) % 12
+        let result = try await client.run(["check", "--read-data-subset=\(part + 1)/12"], repo: repo)
+        if result.exitCode == 0 {
+            task.lastCheck = now
+            task.checkPart = (part + 1) % 12
+        } else if Task.isCancelled {
+            record.errors.append("Relecture de la sauvegarde interrompue")
+        } else {
+            record.status = .failed
+            record.errors.append("Données corrompues dans la sauvegarde.")
+            record.errors += errorMessages(result)
+        }
     }
 
     private func backup(_ task: BackupTask, repo: ResticRepo, record: inout RunRecord) async throws {
@@ -134,6 +185,15 @@ public actor BackupRunner {
     private func repositoryReachable(_ task: BackupTask, _ repo: ResticRepo) -> Bool {
         volumes.volume(uuid: task.destination.volumeUUID) != nil
             && FileManager.default.fileExists(atPath: repo.path + "/config")
+    }
+}
+
+private func refusal(_ error: RunError) -> String {
+    switch error {
+    case .noPassword: "Mot de passe introuvable dans le trousseau."
+    case .sourceContainsRepository: "Un dossier à sauvegarder contient la sauvegarde elle-même."
+    case .alreadyRunning: "Une sauvegarde est déjà en cours."
+    case .recoveryNotExported: "La fiche de récupération n'a pas été exportée."
     }
 }
 
