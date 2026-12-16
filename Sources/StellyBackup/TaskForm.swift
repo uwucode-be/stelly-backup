@@ -13,7 +13,7 @@ final class TaskForm: ObservableObject, Identifiable {
     @Published var repositoryFolder: URL?
     @Published var retention = Retention()
     let automation = AutomationDraft()
-    enum Kind: Hashable { case disk, s3 }
+    enum Kind: Hashable { case disk, smb, s3 }
     @Published var kind = Kind.disk { didSet { automation.isDisk = kind == .disk } }
     @Published var endpoint = ""
     @Published var bucket = ""
@@ -23,6 +23,11 @@ final class TaskForm: ObservableObject, Identifiable {
     @Published var secretKey = ""
     @Published var readData = false
     @Published var connection: String?
+    @Published var host = ""
+    @Published var share = ""
+    @Published var user = ""
+    @Published var sharePassword = ""
+    @Published var shareFolder = ""
     @Published var password: String
     @Published var busy = false
     @Published var error: String?
@@ -41,6 +46,7 @@ final class TaskForm: ObservableObject, Identifiable {
     var isValid: Bool {
         guard !name.isEmpty, !password.isEmpty, existing || !sources.isEmpty else { return false }
         if kind == .s3 { return s3Complete }
+        if kind == .smb { return smbComplete && (!existing || !shareFolder.isEmpty) }
         return existing ? repositoryFolder != nil : !volumeUUID.isEmpty
     }
 
@@ -49,7 +55,24 @@ final class TaskForm: ObservableObject, Identifiable {
             && !bucket.isEmpty && !accessKey.isEmpty && !secretKey.isEmpty
     }
 
+    var smbComplete: Bool {
+        !host.isEmpty && !share.isEmpty && !user.isEmpty && !sharePassword.isEmpty
+    }
+
     private var keys: S3Keys? { kind == .s3 ? S3Keys(accessKey: accessKey, secretKey: secretKey) : nil }
+
+    private func smbDestination(id: UUID) -> Destination {
+        func clean(_ text: String) -> String {
+            text.trimmingCharacters(in: CharacterSet(charactersIn: " /"))
+        }
+        let folder = existing ? clean(shareFolder)
+            : [clean(shareFolder), "StellyBackup", id.uuidString].filter { !$0.isEmpty }.joined(separator: "/")
+        var server = host.trimmingCharacters(in: .whitespaces)
+        if server.hasPrefix("smb://") { server.removeFirst("smb://".count) }
+        return .smb(SMBDestination(host: clean(server), share: clean(share), user: user, folder: folder))
+    }
+
+    private var smbPassword: String? { kind == .smb ? sharePassword : nil }
 
     /// A new folder per task, inside the one the person chose.
     private func s3Destination(id: UUID) -> Destination {
@@ -64,13 +87,14 @@ final class TaskForm: ObservableObject, Identifiable {
         defer { busy = false }
         connection = "Connexion…"
         do {
-            let repo = try Repository.resolve(
-                s3Destination(id: UUID()), volumes: SystemVolumes(),
-                password: password.isEmpty ? "test" : password, s3: keys)
+            let destination = kind == .smb ? smbDestination(id: UUID()) : s3Destination(id: UUID())
+            let repo = try await Repository.open(
+                destination, volumes: SystemVolumes(), password: password.isEmpty ? "test" : password,
+                s3: keys, smbPassword: smbPassword)
             try await Repository.attach(repo, client: AppModel.shared.client)
-            connection = connectionMessage(for: nil, existing: existing)
+            connection = connectionMessage(for: nil, existing: existing, bucket: kind == .s3)
         } catch {
-            connection = (error as? RepoError).flatMap { connectionMessage(for: $0, existing: existing) }
+            connection = (error as? RepoError).flatMap { connectionMessage(for: $0, existing: existing, bucket: kind == .s3) }
                 ?? describe(error)
         }
     }
@@ -80,10 +104,14 @@ final class TaskForm: ObservableObject, Identifiable {
         defer { busy = false }
         do {
             let id = UUID()
-            let destination = kind == .s3 ? s3Destination(id: id) : try makeDestination(id: id)
+            let destination = switch kind {
+            case .disk: try makeDestination(id: id)
+            case .s3: s3Destination(id: id)
+            case .smb: smbDestination(id: id)
+            }
             guard !isUsed(destination, by: model.tasks) else { throw RepoError.alreadyUsed }
-            let repo = try Repository.resolve(
-                destination, volumes: model.volumes, password: password, s3: keys)
+            let repo = try await Repository.open(
+                destination, volumes: model.volumes, password: password, s3: keys, smbPassword: smbPassword)
             if existing {
                 try await Repository.attach(repo, client: model.client)
             } else {
@@ -92,6 +120,7 @@ final class TaskForm: ObservableObject, Identifiable {
             // Stored before the task exists, and never deleted: losing it loses the backups.
             try model.secrets.set(password, for: id)
             if let keys { try model.s3Secrets.setS3Keys(keys, for: id) }
+            if let smbPassword { try model.smbSecrets.set(smbPassword, for: id) }
             var task = BackupTask(
                 id: id, name: name, sources: sources,
                 excludes: excludes.split(separator: "\n").map(String.init),
@@ -150,10 +179,13 @@ struct TaskFormView: View {
             }
             Picker("Destination", selection: $form.kind) {
                 Text("Disque externe").tag(TaskForm.Kind.disk)
+                Text("Partage réseau").tag(TaskForm.Kind.smb)
                 Text("Stockage S3").tag(TaskForm.Kind.s3)
             }
             if form.kind == .s3 {
                 S3Fields(form: form)
+            } else if form.kind == .smb {
+                SMBFields(form: form)
             } else if form.existing {
                 LabeledContent("Dossier de la sauvegarde") {
                     HStack {

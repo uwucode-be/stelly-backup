@@ -19,6 +19,7 @@ final class AppModel: ObservableObject {
 
     let secrets = KeychainStore()
     let s3Secrets = KeychainStore(service: "local.stelly.backup.s3")
+    let smbSecrets = KeychainStore(service: "local.stelly.backup.smb")
     let volumes = SystemVolumes()
     let client: ResticClient
     private let store: ConfigStore
@@ -44,7 +45,8 @@ final class AppModel: ObservableObject {
         journal = Journal(directory: home.appending(path: "journal"))
         healthStore = HealthStore(directory: home.appending(path: "health"))
         let runner = BackupRunner(
-            client: client, secrets: secrets, volumes: volumes, journal: journal, s3Secrets: s3Secrets)
+            client: client, secrets: secrets, volumes: volumes, journal: journal, s3Secrets: s3Secrets,
+            smbSecrets: smbSecrets)
         coordinator = Coordinator(
             runner: runner, store: store, journal: journal, healthStore: healthStore, volumes: volumes,
             health: { await DiskHealth().check($0, now: $1) })
@@ -85,7 +87,7 @@ final class AppModel: ObservableObject {
         }
         locked = tasks.filter { task in
             secrets.needsAuthorization(task.id)
-                || (task.destination.diskUUID == nil && s3Secrets.needsAuthorization(task.id))
+                || remoteStore(task)?.needsAuthorization(task.id) == true
         }.map(\.id)
         if !locked.isEmpty {
             notifier.post(Notice(
@@ -97,8 +99,11 @@ final class AppModel: ObservableObject {
 
     /// Lets macOS show its password window, at a moment the person chose.
     func authorize() {
-        let remote = locked.filter { id in tasks.contains { $0.id == id && $0.destination.diskUUID == nil } }
-        locked = Array(Set(stillLocked(locked, secrets: secrets) + stillLocked(remote, secrets: s3Secrets)))
+        var still = stillLocked(locked, secrets: secrets)
+        for task in tasks where locked.contains(task.id) {
+            if let store = remoteStore(task) { still += stillLocked([task.id], secrets: store) }
+        }
+        locked = Array(Set(still))
         volumesChanged()
     }
 
@@ -129,11 +134,24 @@ final class AppModel: ObservableObject {
         tasks = try store.update(change)
     }
 
-    /// The repository of a task, with what is needed to open it.
-    func repository(for task: BackupTask) throws -> ResticRepo {
+    /// Where the second secret of a task lives, if its destination needs one.
+    private func remoteStore(_ task: BackupTask) -> KeychainStore? {
+        switch task.destination {
+        case .disk: nil
+        case .s3: s3Secrets
+        case .smb: smbSecrets
+        }
+    }
+
+    /// The repository of a task, with what is needed to open it; mounts its share.
+    func repository(for task: BackupTask) async throws -> ResticRepo {
         guard let password = try secrets.get(task.id) else { throw RunError.noPassword }
-        let keys = task.destination.diskUUID == nil ? try s3Secrets.s3Keys(for: task.id) : nil
-        return try Repository.resolve(task.destination, volumes: volumes, password: password, s3: keys)
+        var keys: S3Keys?
+        var smbPassword: String?
+        if case .s3 = task.destination { keys = try s3Secrets.s3Keys(for: task.id) }
+        if case .smb = task.destination { smbPassword = try smbSecrets.get(task.id) }
+        return try await Repository.open(
+            task.destination, volumes: volumes, password: password, s3: keys, smbPassword: smbPassword)
     }
 
     func backupNow(_ task: BackupTask) {
@@ -246,6 +264,8 @@ func describe(_ error: any Error) -> String {
     case RepoError.wrongRegion: "Région incorrecte pour ce bucket."
     case RepoError.alreadyUsed: "Une autre tâche utilise déjà cette sauvegarde."
     case RepoError.unsupported: "Ce type de destination n'est pas encore pris en charge."
+    case RepoError.badShareCredentials:
+        "Le partage refuse la connexion : vérifiez l'utilisateur et le mot de passe."
     case RestoreError.emptySelection: "Sélectionnez au moins un élément."
     case let error as SpawnError: error.description
     default: error.localizedDescription

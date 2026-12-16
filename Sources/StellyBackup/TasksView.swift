@@ -118,8 +118,8 @@ struct TasksView: View {
             panel.message = "À conserver hors de ce Mac. Elle contient le mot de passe."
             NSApp.activate(ignoringOtherApps: true)
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            let accessKey = task.destination.diskUUID == nil
-                ? try model.s3Secrets.s3Keys(for: task.id)?.accessKey : nil
+            var accessKey: String?
+            if case .s3 = task.destination { accessKey = try model.s3Secrets.s3Keys(for: task.id)?.accessKey }
             try recoverySheet(task: task, password: password, accessKey: accessKey)
                 .write(to: url, atomically: true, encoding: .utf8)
             try model.update { list in

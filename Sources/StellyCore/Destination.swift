@@ -71,12 +71,12 @@ public func isUsed(_ destination: Destination, by tasks: [BackupTask]) -> Bool {
 }
 
 /// What the "test the connection" button says; nil when the error itself is the answer.
-public func connectionMessage(for error: RepoError?, existing: Bool) -> String? {
+public func connectionMessage(for error: RepoError?, existing: Bool, bucket: Bool = true) -> String? {
     switch error {
     case nil, .wrongPassword: "Sauvegarde trouvée."
     case .notARepository where existing: "Connexion réussie, mais aucune sauvegarde à cet endroit."
     case .notARepository where !existing, .noBucket where !existing:
-        "Connexion réussie. Le bucket sera créé s'il n'existe pas."
+        bucket ? "Connexion réussie. Le bucket sera créé s'il n'existe pas." : "Connexion réussie."
     default: nil
     }
 }

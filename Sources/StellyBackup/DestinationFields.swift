@@ -20,3 +20,21 @@ struct S3Fields: View {
         }
     }
 }
+
+/// Network share settings of the same sheet.
+struct SMBFields: View {
+    @ObservedObject var form: TaskForm
+
+    var body: some View {
+        TextField("Serveur", text: $form.host, prompt: Text("nas.local"))
+        TextField("Partage", text: $form.share)
+        TextField("Utilisateur", text: $form.user)
+        SecureField("Mot de passe du partage", text: $form.sharePassword)
+        TextField(form.existing ? "Dossier de la sauvegarde" : "Dossier (facultatif)", text: $form.shareFolder)
+        HStack {
+            Button("Tester la connexion") { Task { await form.testConnection() } }
+                .disabled(!form.smbComplete || form.busy)
+            if let result = form.connection { Text(result).foregroundStyle(.secondary) }
+        }
+    }
+}
