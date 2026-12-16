@@ -7,6 +7,8 @@ final class AutomationDraft: ObservableObject, Identifiable {
     enum Kind: Hashable { case none, everyHours, daily, weekly }
 
     let taskID: UUID?
+    /// Only disks can start a backup when plugged in.
+    @Published var isDisk: Bool
     @Published var name: String
     @Published var onConnect: Bool
     @Published var kind = Kind.none
@@ -17,6 +19,7 @@ final class AutomationDraft: ObservableObject, Identifiable {
 
     init(_ task: BackupTask? = nil) {
         taskID = task?.id
+        isDisk = task.map { $0.destination.diskUUID != nil } ?? true
         name = task?.name ?? ""
         onConnect = task.map { $0.runOnConnect == true } ?? true
         staleDays = task?.staleAfterDays ?? 7
@@ -53,7 +56,9 @@ struct AutomationFields: View {
     @ObservedObject var draft: AutomationDraft
 
     var body: some View {
-        Toggle("Sauvegarder dès que le disque est branché", isOn: $draft.onConnect)
+        if draft.isDisk {
+            Toggle("Sauvegarder dès que le disque est branché", isOn: $draft.onConnect)
+        }
         Picker("Horaire", selection: $draft.kind) {
             Text("Aucun").tag(AutomationDraft.Kind.none)
             Text("Toutes les N heures").tag(AutomationDraft.Kind.everyHours)

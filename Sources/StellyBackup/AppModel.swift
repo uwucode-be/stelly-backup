@@ -18,6 +18,7 @@ final class AppModel: ObservableObject {
     @Published var fullDiskAccess = true
 
     let secrets = KeychainStore()
+    let s3Secrets = KeychainStore(service: "local.stelly.backup.s3")
     let volumes = SystemVolumes()
     let client: ResticClient
     private let store: ConfigStore
@@ -42,7 +43,8 @@ final class AppModel: ObservableObject {
         store = ConfigStore(directory: home)
         journal = Journal(directory: home.appending(path: "journal"))
         healthStore = HealthStore(directory: home.appending(path: "health"))
-        let runner = BackupRunner(client: client, secrets: secrets, volumes: volumes, journal: journal)
+        let runner = BackupRunner(
+            client: client, secrets: secrets, volumes: volumes, journal: journal, s3Secrets: s3Secrets)
         coordinator = Coordinator(
             runner: runner, store: store, journal: journal, healthStore: healthStore, volumes: volumes,
             health: { await DiskHealth().check($0, now: $1) })
@@ -81,7 +83,10 @@ final class AppModel: ObservableObject {
             }
             loginEnabled = LoginAgent.isEnabled
         }
-        locked = tasks.map(\.id).filter { secrets.needsAuthorization($0) }
+        locked = tasks.filter { task in
+            secrets.needsAuthorization(task.id)
+                || (task.destination.diskUUID == nil && s3Secrets.needsAuthorization(task.id))
+        }.map(\.id)
         if !locked.isEmpty {
             notifier.post(Notice(
                 id: "keychain", title: "Stelly Backup attend votre autorisation",
@@ -92,7 +97,8 @@ final class AppModel: ObservableObject {
 
     /// Lets macOS show its password window, at a moment the person chose.
     func authorize() {
-        locked = stillLocked(locked, secrets: secrets)
+        let remote = locked.filter { id in tasks.contains { $0.id == id && $0.destination.diskUUID == nil } }
+        locked = Array(Set(stillLocked(locked, secrets: secrets) + stillLocked(remote, secrets: s3Secrets)))
         volumesChanged()
     }
 
@@ -121,6 +127,13 @@ final class AppModel: ObservableObject {
     func update(_ change: (inout [BackupTask]) -> Void) throws {
         guard configReadable else { throw CocoaError(.fileReadCorruptFile) }
         tasks = try store.update(change)
+    }
+
+    /// The repository of a task, with what is needed to open it.
+    func repository(for task: BackupTask) throws -> ResticRepo {
+        guard let password = try secrets.get(task.id) else { throw RunError.noPassword }
+        let keys = task.destination.diskUUID == nil ? try s3Secrets.s3Keys(for: task.id) : nil
+        return try Repository.resolve(task.destination, volumes: volumes, password: password, s3: keys)
     }
 
     func backupNow(_ task: BackupTask) {

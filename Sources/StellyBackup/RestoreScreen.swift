@@ -19,8 +19,7 @@ final class RestoreScreen: ObservableObject {
         (taskID, snapshots, snapshot, path, nodes, selection, repo) = (id, [], nil, [], [], [], nil)
         guard let task = model.tasks.first(where: { $0.id == id }) else { return }
         work(model) { restorer in
-            guard let password = try model.secrets.get(task.id) else { throw RunError.noPassword }
-            let repo = try Repository.resolve(task.destination, volumes: model.volumes, password: password)
+            let repo = try model.repository(for: task)
             let found = try await restorer.snapshots(repo)
             (self.repo, self.snapshots) = (repo, found)
             self.snapshot = found.first

@@ -79,7 +79,7 @@ struct TasksView: View {
                 do { try model.update { $0.removeAll { $0.id == id } } } catch { model.message = describe(error) }
             }
         } message: {
-            Text("Les sauvegardes restent sur le disque, et le mot de passe dans le trousseau.")
+            Text("Les sauvegardes restent à leur emplacement, et le mot de passe dans le trousseau.")
         }
     }
 
@@ -118,7 +118,10 @@ struct TasksView: View {
             panel.message = "À conserver hors de ce Mac. Elle contient le mot de passe."
             NSApp.activate(ignoringOtherApps: true)
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            try recoverySheet(task: task, password: password).write(to: url, atomically: true, encoding: .utf8)
+            let accessKey = task.destination.diskUUID == nil
+                ? try model.s3Secrets.s3Keys(for: task.id)?.accessKey : nil
+            try recoverySheet(task: task, password: password, accessKey: accessKey)
+                .write(to: url, atomically: true, encoding: .utf8)
             try model.update { list in
                 guard let i = list.firstIndex(where: { $0.id == task.id }) else { return }
                 list[i].recoveryExported = true

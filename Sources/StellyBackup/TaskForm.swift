@@ -13,6 +13,16 @@ final class TaskForm: ObservableObject, Identifiable {
     @Published var repositoryFolder: URL?
     @Published var retention = Retention()
     let automation = AutomationDraft()
+    enum Kind: Hashable { case disk, s3 }
+    @Published var kind = Kind.disk { didSet { automation.isDisk = kind == .disk } }
+    @Published var endpoint = ""
+    @Published var bucket = ""
+    @Published var prefix = ""
+    @Published var region = ""
+    @Published var accessKey = ""
+    @Published var secretKey = ""
+    @Published var readData = false
+    @Published var connection: String?
     @Published var password: String
     @Published var busy = false
     @Published var error: String?
@@ -29,8 +39,41 @@ final class TaskForm: ObservableObject, Identifiable {
     }
 
     var isValid: Bool {
-        guard !name.isEmpty, !password.isEmpty else { return false }
-        return existing ? repositoryFolder != nil : !sources.isEmpty && !volumeUUID.isEmpty
+        guard !name.isEmpty, !password.isEmpty, existing || !sources.isEmpty else { return false }
+        if kind == .s3 { return s3Complete }
+        return existing ? repositoryFolder != nil : !volumeUUID.isEmpty
+    }
+
+    var s3Complete: Bool {
+        (endpoint.hasPrefix("https://") || endpoint.hasPrefix("http://"))
+            && !bucket.isEmpty && !accessKey.isEmpty && !secretKey.isEmpty
+    }
+
+    private var keys: S3Keys? { kind == .s3 ? S3Keys(accessKey: accessKey, secretKey: secretKey) : nil }
+
+    /// A new folder per task, inside the one the person chose.
+    private func s3Destination(id: UUID) -> Destination {
+        let folder = existing ? prefix : [prefix, id.uuidString].filter { !$0.isEmpty }.joined(separator: "/")
+        return .s3(S3Destination(
+            endpoint: endpoint.trimmingCharacters(in: .whitespaces), bucket: bucket, prefix: folder,
+            region: region.isEmpty ? nil : region, readData: readData))
+    }
+
+    /// Reaching the service is enough: "no backup there yet" is a success.
+    func testConnection() async {
+        busy = true
+        defer { busy = false }
+        connection = "Connexion…"
+        do {
+            let repo = try Repository.resolve(
+                s3Destination(id: UUID()), volumes: SystemVolumes(), password: "test", s3: keys)
+            try await Repository.attach(repo, client: AppModel.shared.client)
+            connection = "Connexion réussie."
+        } catch RepoError.notARepository, RepoError.wrongPassword {
+            connection = "Connexion réussie."
+        } catch {
+            connection = describe(error)
+        }
     }
 
     func save(into model: AppModel) async -> BackupTask? {
@@ -38,8 +81,9 @@ final class TaskForm: ObservableObject, Identifiable {
         defer { busy = false }
         do {
             let id = UUID()
-            let destination = try makeDestination(id: id)
-            let repo = try Repository.resolve(destination, volumes: model.volumes, password: password)
+            let destination = kind == .s3 ? s3Destination(id: id) : try makeDestination(id: id)
+            let repo = try Repository.resolve(
+                destination, volumes: model.volumes, password: password, s3: keys)
             if existing {
                 try await Repository.attach(repo, client: model.client)
             } else {
@@ -47,6 +91,7 @@ final class TaskForm: ObservableObject, Identifiable {
             }
             // Stored before the task exists, and never deleted: losing it loses the backups.
             try model.secrets.set(password, for: id)
+            if let keys { try model.s3Secrets.setS3Keys(keys, for: id) }
             var task = BackupTask(
                 id: id, name: name, sources: sources,
                 excludes: excludes.split(separator: "\n").map(String.init),
@@ -103,7 +148,13 @@ struct TaskFormView: View {
             LabeledContent("Exclusions (une par ligne)") {
                 TextEditor(text: $form.excludes).frame(height: 60).font(.body.monospaced())
             }
-            if form.existing {
+            Picker("Destination", selection: $form.kind) {
+                Text("Disque externe").tag(TaskForm.Kind.disk)
+                Text("Stockage S3").tag(TaskForm.Kind.s3)
+            }
+            if form.kind == .s3 {
+                S3Fields(form: form)
+            } else if form.existing {
                 LabeledContent("Dossier de la sauvegarde") {
                     HStack {
                         Text(form.repositoryFolder?.path ?? "—").lineLimit(1).truncationMode(.middle)
@@ -120,7 +171,7 @@ struct TaskFormView: View {
                     ForEach(form.disks, id: \.uuid) { Text($0.name).tag($0.uuid) }
                 }
             }
-            if !form.existing, !form.unusableDisks.isEmpty {
+            if form.kind == .disk, !form.existing, !form.unusableDisks.isEmpty {
                 Text("Disques refusés, sans identifiant unique : \(form.unusableDisks.joined(separator: ", ")). "
                     + "Formatez-les en APFS ou Mac OS étendu.")
                     .foregroundStyle(.orange)
