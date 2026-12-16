@@ -1,13 +1,14 @@
 public func recoverySheet(task: BackupTask, password: String) -> String {
-    let path = "/Volumes/\(task.destination.volumeName)/\(task.destination.folder)"
+    guard case .disk(let disk) = task.destination else { return "" }
+    let path = "/Volumes/\(disk.volumeName)/\(disk.folder)"
     return """
     FICHE DE RÉCUPÉRATION — Stelly Backup
 
     À conserver hors de ce Mac. Sans ce mot de passe, les sauvegardes sont perdues.
 
     Tâche        : \(task.name)
-    Disque       : \(task.destination.volumeName) (UUID \(task.destination.volumeUUID))
-    Dossier      : \(task.destination.folder)
+    Disque       : \(disk.volumeName) (UUID \(disk.volumeUUID))
+    Dossier      : \(disk.folder)
     Mot de passe : \(password)
 
     Restaurer sans Stelly Backup (installer restic : brew install restic).

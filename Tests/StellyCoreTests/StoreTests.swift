@@ -4,7 +4,7 @@ import Testing
 
 func makeTask(sources: [String] = [], folder: String = "StellyBackup/t") -> BackupTask {
     BackupTask(name: "Docs", sources: sources,
-               destination: DiskDestination(volumeUUID: "UUID-1", volumeName: "T7", folder: folder))
+               destination: .disk(DiskDestination(volumeUUID: "UUID-1", volumeName: "T7", folder: folder)))
 }
 
 func makeRecord(status: RunStatus, start: Date) -> RunRecord {

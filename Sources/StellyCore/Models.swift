@@ -22,7 +22,7 @@ public struct BackupTask: Codable, Identifiable, Equatable, Sendable {
     public var name: String
     public var sources: [String]
     public var excludes: [String]
-    public var destination: DiskDestination
+    public var destination: Destination
     public var retention: Retention
     public var recoveryExported: Bool
     public var lastSuccess: Date?
@@ -36,7 +36,7 @@ public struct BackupTask: Codable, Identifiable, Equatable, Sendable {
 
     public init(id: UUID = UUID(), name: String, sources: [String],
                 excludes: [String] = [".Trash", ".DS_Store", "Library/Caches"],
-                destination: DiskDestination, retention: Retention = Retention(),
+                destination: Destination, retention: Retention = Retention(),
                 recoveryExported: Bool = false) {
         self.id = id
         self.name = name

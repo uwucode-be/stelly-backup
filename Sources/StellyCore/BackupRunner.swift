@@ -78,7 +78,7 @@ public actor BackupRunner {
         let watcher = Task {
             while !Task.isCancelled {
                 try await Task.sleep(for: pollInterval)
-                if volumes.volume(uuid: task.destination.volumeUUID) == nil { work.cancel() }
+                if task.destination.diskUUID.map { volumes.volume(uuid: $0) == nil } == true { work.cancel() }
             }
         }
         defer { watcher.cancel() }
@@ -101,7 +101,7 @@ public actor BackupRunner {
     private func resolve(_ task: BackupTask, password: String) throws -> ResticRepo {
         let repo = try Repository.resolve(task.destination, volumes: volumes, password: password)
         // The task's own repository, and any other one Stelly keeps on the same disk.
-        let repositories = [repo.path] + (volumes.volume(uuid: task.destination.volumeUUID)
+        let repositories = [repo.path] + (task.destination.diskUUID.flatMap { volumes.volume(uuid: $0) }
             .map { [$0.url.appending(path: "StellyBackup").path] } ?? [])
         if task.sources.contains(where: { source in repositories.contains { overlaps(source, $0) } }) {
             throw RunError.sourceContainsRepository
@@ -189,7 +189,7 @@ public actor BackupRunner {
     }
 
     private func repositoryReachable(_ task: BackupTask, _ repo: ResticRepo) -> Bool {
-        volumes.volume(uuid: task.destination.volumeUUID) != nil
+        task.destination.diskUUID.map { volumes.volume(uuid: $0) != nil } != false
             && FileManager.default.fileExists(atPath: repo.path + "/config")
     }
 }

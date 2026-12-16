@@ -60,7 +60,7 @@ final class TaskForm: ObservableObject, Identifiable {
         }
     }
 
-    private func makeDestination(id: UUID) throws -> DiskDestination {
+    private func makeDestination(id: UUID) throws -> Destination {
         if let folder = repositoryFolder, existing {
             let values = try folder.resourceValues(forKeys: [.volumeURLKey, .volumeUUIDStringKey])
             guard let uuid = values.volumeUUIDString, let root = values.volume else {
@@ -68,13 +68,13 @@ final class TaskForm: ObservableObject, Identifiable {
             }
             let relative = folder.path.dropFirst(root.path.count).drop { $0 == "/" }
             let volume = disks.first { $0.uuid == uuid }
-            return DiskDestination(
+            return .disk(DiskDestination(
                 volumeUUID: uuid, volumeName: volume?.name ?? root.lastPathComponent,
-                folder: String(relative))
+                folder: String(relative)))
         }
         guard let disk = disks.first(where: { $0.uuid == volumeUUID }) else { throw RepoError.volumeAbsent }
-        return DiskDestination(
-            volumeUUID: disk.uuid, volumeName: disk.name, folder: "StellyBackup/\(id.uuidString)")
+        return .disk(DiskDestination(
+            volumeUUID: disk.uuid, volumeName: disk.name, folder: "StellyBackup/\(id.uuidString)"))
     }
 }
 

@@ -2,8 +2,8 @@ import Foundation
 import Testing
 @testable import StellyCore
 
-private func destination(_ disk: DiskImage) -> DiskDestination {
-    DiskDestination(volumeUUID: disk.uuid, volumeName: disk.mount.lastPathComponent, folder: "StellyBackup/t")
+private func destination(_ disk: DiskImage) -> Destination {
+    .disk(DiskDestination(volumeUUID: disk.uuid, volumeName: disk.mount.lastPathComponent, folder: "StellyBackup/t"))
 }
 
 @Test func resolveFindsDiskByUUID() throws {

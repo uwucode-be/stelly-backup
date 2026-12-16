@@ -42,7 +42,7 @@ public actor Coordinator {
 
     public func volumesChanged(now: Date) {
         let tasks = (try? store.load()) ?? []
-        let designated = Set(tasks.map(\.destination.volumeUUID))
+        let designated = Set(tasks.compactMap(\.destination.diskUUID))
         let present = designated.intersection(volumes.mounted().map(\.uuid))
         let departed = connected.subtracting(present)
         let arrived = present.subtracting(connected)
@@ -51,7 +51,7 @@ public actor Coordinator {
         connected = present
         for uuid in arrived {
             enqueue { await self.checkHealth(uuid, now: now) }
-            for task in tasks where task.destination.volumeUUID == uuid && task.runOnConnect == true {
+            for task in tasks where task.destination.diskUUID == uuid && task.runOnConnect == true {
                 if let success = task.lastSuccess, now.timeIntervalSince(success) < 3600 { continue }
                 schedule(task, trigger: .connect, now: now)
             }
@@ -62,7 +62,7 @@ public actor Coordinator {
         let records = (try? journal.all()) ?? []
         let mounted = Set(volumes.mounted().map(\.uuid))
         for task in (try? store.load()) ?? []
-        where mounted.contains(task.destination.volumeUUID)
+        where task.destination.diskUUID.map(mounted.contains) == true
             && isDue(task, records: records, now: now, calendar: .current) {
             schedule(task, trigger: .schedule, now: now)
         }
@@ -158,7 +158,7 @@ public actor Coordinator {
         guard let task = try store.load().first(where: { $0.id == taskID }) else {
             throw CoordinatorError.unknownTask
         }
-        let uuid = task.destination.volumeUUID
+        guard let uuid = task.destination.diskUUID else { throw RepoError.unsupported }
         guard let report = await checkHealth(uuid, now: now) else { throw RepoError.volumeAbsent }
         guard report.canWrite else { throw CoordinatorError.unhealthyDisk }
 

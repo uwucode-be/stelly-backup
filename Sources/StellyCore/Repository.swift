@@ -1,14 +1,15 @@
 import Foundation
 
 public enum RepoError: Error, Equatable {
-    case volumeAbsent, noVolumeUUID, wrongPassword, notARepository, restic(String)
+    case volumeAbsent, noVolumeUUID, wrongPassword, notARepository, unsupported, restic(String)
 }
 
 public enum Repository {
     /// Never creates anything: an absent disk must not leave a folder under /Volumes.
     public static func resolve(
-        _ d: DiskDestination, volumes: any VolumeLocating, password: String
+        _ destination: Destination, volumes: any VolumeLocating, password: String
     ) throws -> ResticRepo {
+        guard case .disk(let d) = destination else { throw RepoError.unsupported }
         guard let volume = volumes.volume(uuid: d.volumeUUID) else { throw RepoError.volumeAbsent }
         return ResticRepo(path: volume.url.appending(path: d.folder).path, password: password)
     }

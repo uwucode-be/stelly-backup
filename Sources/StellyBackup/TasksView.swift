@@ -20,9 +20,9 @@ struct TasksView: View {
                 HStack {
                     VStack(alignment: .leading) {
                         Text(task.name).font(.headline)
-                        Text("\(task.sources.count) élément(s) → \(task.destination.volumeName)")
+                        Text("\(task.sources.count) élément(s) → \(task.destination.label)")
                             .foregroundStyle(.secondary)
-                        health(task.destination.volumeUUID)
+                        if let uuid = task.destination.diskUUID { health(uuid) }
                     }
                     Spacer()
                     if !task.recoveryExported {

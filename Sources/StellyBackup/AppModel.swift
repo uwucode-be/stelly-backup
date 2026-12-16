@@ -53,7 +53,7 @@ final class AppModel: ObservableObject {
             message = "Configuration illisible, rien ne sera écrasé : \(error.localizedDescription)"
         }
         try? journal.recover(now: Date())
-        for uuid in Set(tasks.map(\.destination.volumeUUID)) { reports[uuid] = healthStore.latest(uuid) }
+        for uuid in Set(tasks.compactMap(\.destination.diskUUID)) { reports[uuid] = healthStore.latest(uuid) }
         refresh()
     }
 

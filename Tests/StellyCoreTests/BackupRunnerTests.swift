@@ -18,7 +18,7 @@ struct Fixture {
         journal = Journal(directory: try tempDir())
         task = BackupTask(
             name: "Docs", sources: [source.path],
-            destination: DiskDestination(volumeUUID: volume.uuid, volumeName: volume.name, folder: "repo"),
+            destination: .disk(DiskDestination(volumeUUID: volume.uuid, volumeName: volume.name, folder: "repo")),
             recoveryExported: true)
         secrets.set("pw-tres-secret", for: task.id)
         runner = BackupRunner(client: testClient(), secrets: secrets, volumes: volumes, journal: journal)
