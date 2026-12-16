@@ -13,6 +13,8 @@ public actor BackupRunner {
     private var pollInterval = Duration.seconds(2)
     private let s3Secrets: any SecretStore
     private var remoteTimeout = Duration.seconds(60)
+    private let smbSecrets: any SecretStore
+    private let shares: any ShareMounting
     private var probeInterval = Duration.seconds(300)
 
     func setPollInterval(_ interval: Duration) { pollInterval = interval }
@@ -23,9 +25,12 @@ public actor BackupRunner {
 
     public init(client: ResticClient, secrets: any SecretStore,
                 volumes: any VolumeLocating, journal: Journal,
-                s3Secrets: any SecretStore = KeychainStore(service: "local.stelly.backup.s3")) {
+                s3Secrets: any SecretStore = KeychainStore(service: "local.stelly.backup.s3"),
+                smbSecrets: any SecretStore = KeychainStore(service: "local.stelly.backup.smb"),
+                shares: any ShareMounting = SystemShares()) {
         (self.client, self.secrets, self.volumes, self.journal) = (client, secrets, volumes, journal)
         self.s3Secrets = s3Secrets
+        (self.smbSecrets, self.shares) = (smbSecrets, shares)
     }
 
     /// Returns the journal entry and the task with `lastSuccess` / `lastPrune` updated.
@@ -40,6 +45,8 @@ public actor BackupRunner {
         let password: String
         let repo: ResticRepo
         var keys: S3Keys?
+        var smbPassword: String?
+        var share: URL?
         do {
             // An automatic run must not sit behind a password window nobody sees.
             if trigger != "manuel", secrets.needsAuthorization(task.id) { throw RunError.keychainLocked }
@@ -50,17 +57,20 @@ public actor BackupRunner {
                 keys = try s3Secrets.s3Keys(for: task.id)
                 guard keys != nil else { throw RunError.noPassword }
             }
-            repo = try resolve(task, password: stored, s3: keys)
-        } catch let error as RunError {
-            // Nobody is watching an automatic run: leave a trace.
-            if trigger != "manuel" {
-                var record = RunRecord(
-                    taskID: task.id, taskName: task.name, trigger: trigger, start: now, status: .failed)
-                record.end = now
-                record.errors = [refusal(error)]
-                try journal.write(record)
+            if case .smb(let smb) = task.destination {
+                if trigger != "manuel", smbSecrets.needsAuthorization(task.id) { throw RunError.keychainLocked }
+                smbPassword = try smbSecrets.get(task.id)
+                guard let smbPassword else { throw RunError.noPassword }
+                // An absent server only waits, like an absent disk: nothing is journalled.
+                share = try await shares.mountPoint(smb, password: smbPassword)
             }
+            repo = try resolve(task, password: stored, s3: keys, share: share)
+        } catch let error as RunError {
+            try refuse(task, trigger: trigger, now: now, because: refusal(error))
             throw error
+        } catch RepoError.badShareCredentials {
+            try refuse(task, trigger: trigger, now: now, because: explanation(RepoError.badShareCredentials))
+            throw RepoError.badShareCredentials
         }
 
         let activity = ProcessInfo.processInfo.beginActivity(
@@ -81,7 +91,7 @@ public actor BackupRunner {
                 // Never after a partial run, or a check that failed or did not finish:
                 // retention could delete the last good versions.
                 if record.status == .success,
-                   try await verify(&task, repo: repo, record: &record, now: now) {
+                   try await verify(&task, repo: repo, share: share, record: &record, now: now) {
                     try await forget(&task, repo: repo, record: &record, now: now)
                 }
             } catch {
@@ -94,7 +104,7 @@ public actor BackupRunner {
         let watcher = Task {
             while !Task.isCancelled {
                 try await Task.sleep(for: pollInterval)
-                if task.destination.diskUUID.map { volumes.volume(uuid: $0) == nil } == true { work.cancel() }
+                if vanished(task.destination, share: share) { work.cancel() }
             }
         }
         defer { watcher.cancel() }
@@ -132,10 +142,10 @@ public actor BackupRunner {
         let others = record.errors.filter { $0 != corrupted && $0 != unchecked }
         record.errors = headlines + explanations(others) + others
         if record.status == .failed, record.errors.first != unreachable,
-           Task.isCancelled || work.isCancelled || !repositoryReachable(task, repo) {
+           Task.isCancelled || work.isCancelled || !repositoryReachable(task, repo, share: share) {
             record.status = .interrupted
         }
-        let secretValues = [password, keys?.secretKey].compactMap { $0 }
+        let secretValues = [password, keys?.secretKey, smbPassword].compactMap { $0 }
         record.errors = record.errors.map { line in
             secretValues.reduce(line) { $0.replacingOccurrences(of: $1, with: "•••") }
         }
@@ -150,8 +160,28 @@ public actor BackupRunner {
         try await Repository.attach(repo, client: client, timeout: remoteTimeout)
     }
 
-    private func resolve(_ task: BackupTask, password: String, s3: S3Keys?) throws -> ResticRepo {
-        let repo = try Repository.resolve(task.destination, volumes: volumes, password: password, s3: s3)
+    /// Nobody is watching an automatic run: leave a trace.
+    private func refuse(_ task: BackupTask, trigger: String, now: Date, because reason: String) throws {
+        guard trigger != "manuel" else { return }
+        var record = RunRecord(
+            taskID: task.id, taskName: task.name, trigger: trigger, start: now, status: .failed)
+        record.end = now
+        record.errors = [reason]
+        try journal.write(record)
+    }
+
+    /// The disk or the share is no longer there.
+    private func vanished(_ destination: Destination, share: URL?) -> Bool {
+        switch destination {
+        case .disk(let disk): volumes.volume(uuid: disk.volumeUUID) == nil
+        case .smb(let smb): share.map { !shares.holds($0, smb) } ?? true
+        case .s3: false
+        }
+    }
+
+    private func resolve(_ task: BackupTask, password: String, s3: S3Keys?, share: URL?) throws -> ResticRepo {
+        let repo = try Repository.resolve(
+            task.destination, volumes: volumes, password: password, s3: s3, share: share)
         // The task's own repository, and any other one Stelly keeps on the same disk.
         let repositories = [repo.path] + (task.destination.diskUUID.flatMap { volumes.volume(uuid: $0) }
             .map { [$0.url.appending(path: "StellyBackup").path] } ?? [])
@@ -163,7 +193,7 @@ public actor BackupRunner {
 
     /// Once a week, reads back a twelfth of the repository.
     /// False when old versions must not be deleted: check failed or cut short.
-    private func verify(_ task: inout BackupTask, repo: ResticRepo,
+    private func verify(_ task: inout BackupTask, repo: ResticRepo, share: URL?,
                         record: inout RunRecord, now: Date) async throws -> Bool {
         let days = isS3(task.destination) ? 30.0 : 7.0
         if let last = task.lastCheck, now.timeIntervalSince(last) < days * 86400 { return !Task.isCancelled }
@@ -174,7 +204,7 @@ public actor BackupRunner {
             task.checkPart = (part + 1) % 12
             return !Task.isCancelled
         }
-        if Task.isCancelled || !repositoryReachable(task, repo) {
+        if Task.isCancelled || !repositoryReachable(task, repo, share: share) {
             // A vanished disk says nothing about the data: check again next time.
             record.errors.append("Relecture de la sauvegarde interrompue")
         } else if reportsCorruption(result) {
@@ -243,10 +273,10 @@ public actor BackupRunner {
         }
     }
 
-    private func repositoryReachable(_ task: BackupTask, _ repo: ResticRepo) -> Bool {
-        // Only a disk can vanish from under restic; a remote failure is a failure.
-        guard let uuid = task.destination.diskUUID else { return true }
-        return volumes.volume(uuid: uuid) != nil && FileManager.default.fileExists(atPath: repo.path + "/config")
+    private func repositoryReachable(_ task: BackupTask, _ repo: ResticRepo, share: URL?) -> Bool {
+        // A remote S3 failure is a failure; only a disk or a share can vanish from under restic.
+        if case .s3 = task.destination { return true }
+        return !vanished(task.destination, share: share) && FileManager.default.fileExists(atPath: repo.path + "/config")
     }
 }
 
@@ -266,6 +296,7 @@ private func explanation(_ error: any Error) -> String {
     case RepoError.unknownHost: "Adresse du serveur introuvable."
     case RepoError.wrongRegion: "Région S3 incorrecte."
     case RepoError.badCredentials: "Identifiants S3 refusés."
+    case RepoError.badShareCredentials: "Identifiants du partage refusés."
     case RepoError.wrongPassword: "Mot de passe de la sauvegarde refusé."
     case RepoError.notARepository: "Sauvegarde introuvable à cette adresse."
     default: "\(error)"

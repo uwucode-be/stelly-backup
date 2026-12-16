@@ -103,8 +103,8 @@ public actor Coordinator {
         enqueue {
             do {
                 try await self.perform(task.id, trigger: trigger, now: now)
-            } catch CoordinatorError.unhealthyDisk, RepoError.volumeAbsent {
-                // The health event already tells why; an absent disk just waits.
+            } catch CoordinatorError.unhealthyDisk, RepoError.volumeAbsent, RepoError.unreachable {
+                // The health event already tells why; an absent disk or server just waits.
             } catch {
                 await self.report(.refused(task.id, error))
             }

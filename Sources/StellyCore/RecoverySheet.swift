@@ -27,6 +27,11 @@ public func recoverySheet(task: BackupTask, password: String, accessKey: String?
         """
     case .smb(let smb):
         location = "Partage      : //\(smb.host)/\(smb.share), dossier \(smb.folder)"
+        access = """
+        Ouvrez d'abord le partage : dans le Finder, ⌘K puis
+        \(shareURL(smb)?.absoluteString ?? "smb://\(smb.host)/\(smb.share)") (utilisateur \(smb.user)).
+
+        """
         repository = "/Volumes/\(smb.share)/\(smb.folder)"
     }
     return """

@@ -2,7 +2,7 @@ import Foundation
 
 public enum RepoError: Error, Equatable {
     case volumeAbsent, noVolumeUUID, wrongPassword, notARepository, unsupported
-    case unreachable, badCredentials, noBucket, unknownHost, wrongRegion, alreadyUsed, restic(String)
+    case unreachable, badCredentials, noBucket, unknownHost, wrongRegion, alreadyUsed, badShareCredentials, restic(String)
 }
 
 /// restic's English lines, turned into what the person has to fix.
@@ -20,7 +20,8 @@ func repoError(forS3 stderr: String) -> RepoError {
 public enum Repository {
     /// Never creates anything: an absent disk must not leave a folder under /Volumes.
     public static func resolve(
-        _ destination: Destination, volumes: any VolumeLocating, password: String, s3: S3Keys? = nil
+        _ destination: Destination, volumes: any VolumeLocating, password: String, s3: S3Keys? = nil,
+        share: URL? = nil
     ) throws -> ResticRepo {
         switch destination {
         case .disk(let d):
@@ -29,9 +30,23 @@ public enum Repository {
         case .s3(let d):
             guard let s3 else { throw RepoError.badCredentials }
             return ResticRepo(path: d.repositoryPath, password: password, environment: d.environment(s3))
-        case .smb:
-            throw RepoError.unsupported
+        case .smb(let d):
+            guard let share else { throw RepoError.unreachable }
+            return ResticRepo(path: share.appending(path: d.folder).path, password: password)
         }
+    }
+
+    /// `resolve`, after mounting the share when the destination is one.
+    public static func open(
+        _ destination: Destination, volumes: any VolumeLocating, shares: any ShareMounting = SystemShares(),
+        password: String, s3: S3Keys? = nil, smbPassword: String? = nil
+    ) async throws -> ResticRepo {
+        var share: URL?
+        if case .smb(let d) = destination {
+            guard let smbPassword else { throw RepoError.badShareCredentials }
+            share = try await shares.mountPoint(d, password: smbPassword)
+        }
+        return try resolve(destination, volumes: volumes, password: password, s3: s3, share: share)
     }
 
     public static func create(
