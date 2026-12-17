@@ -48,3 +48,26 @@ func makeRecord(status: RunStatus, start: Date) -> RunRecord {
     try journal.recover(now: now)
     #expect(try journal.all().map(\.status) == [.failed, .success])
 }
+
+@Test func appDataIsOwnerOnly() throws {
+    let dir = try tempDir().appending(path: "home")
+    let store = ConfigStore(directory: dir)
+    try store.save([makeTask()])
+    func mode(_ url: URL) throws -> Int {
+        (try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int) ?? -1
+    }
+    #expect(try mode(dir) == 0o700)
+    #expect(try mode(dir.appending(path: "tasks.json")) == 0o600)
+}
+
+@Test func diskAndS3FoldersCannotClimb() {
+    let disk = Destination.disk(DiskDestination(volumeUUID: "U", volumeName: "T7", folder: "a/../x"))
+    let s3 = Destination.s3(S3Destination(
+        endpoint: "https://s3.example.com", bucket: "b", prefix: "../p", region: nil, readData: false))
+    for destination in [disk, s3] {
+        #expect(throws: RepoError.badFolder) {
+            try Repository.resolve(destination, volumes: FakeVolumes(list: []), password: "pw",
+                                   s3: S3Keys(accessKey: "a", secretKey: "s"))
+        }
+    }
+}

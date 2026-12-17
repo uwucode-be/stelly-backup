@@ -51,7 +51,9 @@ final class TaskForm: ObservableObject, Identifiable {
     }
 
     var s3Complete: Bool {
-        (endpoint.hasPrefix("https://") || endpoint.hasPrefix("http://"))
+        // Clear text only to a server on this Mac (a local MinIO, say).
+        let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
+        return (endpoint.hasPrefix("https://") || local.contains { endpoint.hasPrefix($0) })
             && !bucket.isEmpty && !accessKey.isEmpty && !secretKey.isEmpty
     }
 

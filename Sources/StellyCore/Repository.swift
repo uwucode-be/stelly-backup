@@ -23,15 +23,18 @@ public enum Repository {
         _ destination: Destination, volumes: any VolumeLocating, password: String, s3: S3Keys? = nil,
         share: URL? = nil
     ) throws -> ResticRepo {
+        func climbs(_ path: String) -> Bool { path.split(separator: "/").contains("..") }
         switch destination {
         case .disk(let d):
+            guard !climbs(d.folder) else { throw RepoError.badFolder }
             guard let volume = volumes.volume(uuid: d.volumeUUID) else { throw RepoError.volumeAbsent }
             return ResticRepo(path: volume.url.appending(path: d.folder).path, password: password)
         case .s3(let d):
+            guard !climbs(d.prefix) else { throw RepoError.badFolder }
             guard let s3 else { throw RepoError.badCredentials }
             return ResticRepo(path: d.repositoryPath, password: password, environment: d.environment(s3))
         case .smb(let d):
-            guard !d.folder.split(separator: "/").contains("..") else { throw RepoError.badFolder }
+            guard !climbs(d.folder) else { throw RepoError.badFolder }
             guard let share else { throw RepoError.unreachable }
             return ResticRepo(path: share.appending(path: d.folder).path, password: password)
         }

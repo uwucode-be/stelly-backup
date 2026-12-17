@@ -8,8 +8,7 @@ public struct Journal: Sendable {
     private func url(_ id: UUID) -> URL { directory.appending(path: "\(id.uuidString).json") }
 
     public func write(_ record: RunRecord) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(record).write(to: url(record.id), options: .atomic)
+        try writePrivate(JSONEncoder().encode(record), to: url(record.id))
     }
 
     public func all() throws -> [RunRecord] {

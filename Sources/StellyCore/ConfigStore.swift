@@ -24,8 +24,6 @@ public struct ConfigStore: Sendable {
     }
 
     public func save(_ tasks: [BackupTask]) throws {
-        try FileManager.default.createDirectory(
-            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try JSONEncoder().encode(tasks).write(to: file, options: .atomic)
+        try writePrivate(JSONEncoder().encode(tasks), to: file)
     }
 }

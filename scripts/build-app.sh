@@ -37,7 +37,7 @@ if ! security find-identity -p codesigning | grep -qF "\"$identity\""; then
     echo "Certificat « $identity » absent : signature ad hoc, les autorisations macOS seront redemandées à chaque build." >&2
     identity="-"
 fi
-codesign --force --sign "$identity" "$app/Contents/Resources/restic"
-codesign --force --sign "$identity" "$app"
+codesign --force --options runtime --sign "$identity" "$app/Contents/Resources/restic"
+codesign --force --options runtime --sign "$identity" "$app"
 codesign --verify --deep --strict "$app"
 echo "$app"

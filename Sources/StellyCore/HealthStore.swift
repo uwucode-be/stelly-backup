@@ -6,8 +6,7 @@ public struct HealthStore: Sendable {
     public init(directory: URL) { self.directory = directory }
 
     public func save(_ report: HealthReport) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try JSONEncoder().encode(report).write(to: url(report.volumeUUID), options: .atomic)
+        try writePrivate(JSONEncoder().encode(report), to: url(report.volumeUUID))
     }
 
     public func latest(_ uuid: String) -> HealthReport? {
