@@ -1,12 +1,44 @@
 import StellyCore
 import SwiftUI
 
+enum JournalFilter: String, CaseIterable, Identifiable {
+    case all = "Tous", success = "Réussies", pending = "En attente", failed = "Échecs"
+    var id: String { rawValue }
+    func matches(_ status: RunStatus) -> Bool {
+        switch self {
+        case .all: true
+        case .success: status == .success
+        case .pending: status == .running
+        case .failed: status == .failed || status == .partial || status == .interrupted
+        }
+    }
+}
+
 struct JournalView: View {
     @ObservedObject var model: AppModel
 
+    private var shown: [RunRecord] { model.records.filter { model.journalFilter.matches($0.status) } }
+    private var purgeable: Set<UUID> { Set(shown.filter { $0.status != .running }.map(\.id)) }
+
     var body: some View {
-        Text("Journal").pageTitle()
-        List(model.records) { record in
+        HStack {
+            Text("Journal").pageTitle()
+            Spacer()
+            Button("Purger", role: .destructive) { model.confirmPurge = true }
+                .disabled(purgeable.isEmpty)
+        }
+        Picker("Filtre", selection: $model.journalFilter) {
+            ForEach(JournalFilter.allCases) { Text($0.rawValue).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+        .confirmationDialog("Supprimer \(purgeable.count) entrée(s) du journal ?",
+                            isPresented: $model.confirmPurge, titleVisibility: .visible) {
+            Button("Purger", role: .destructive) { model.purgeJournal(purgeable) }
+        } message: {
+            Text("Les sauvegardes elles-mêmes ne sont pas touchées. Action irréversible.")
+        }
+        List(shown) { record in
             DisclosureGroup {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Déclencheur : \(record.trigger)")
@@ -32,8 +64,8 @@ struct JournalView: View {
         .scrollContentBackground(.hidden)
         .card(padding: 8)
         .overlay {
-            if model.records.isEmpty {
-                Text("Aucune sauvegarde pour l'instant.").foregroundStyle(.secondary)
+            if shown.isEmpty {
+                Text(model.records.isEmpty ? "Aucune sauvegarde pour l'instant." : "Aucune entrée pour ce filtre.").foregroundStyle(.secondary)
             }
         }
     }

@@ -71,3 +71,12 @@ func makeRecord(status: RunStatus, start: Date) -> RunRecord {
         }
     }
 }
+
+@Test func removeKeepsRunning() throws {
+    let journal = Journal(directory: try tempDir())
+    let done = makeRecord(status: .failed, start: Date())
+    let live = makeRecord(status: .running, start: Date())
+    try journal.write(done); try journal.write(live)
+    #expect(try journal.remove(ids: [done.id, live.id]) == 1)
+    #expect(try journal.all().map(\.id) == [live.id])
+}

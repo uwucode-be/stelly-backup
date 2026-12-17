@@ -8,6 +8,8 @@ final class AppModel: ObservableObject {
 
     @Published var tasks: [BackupTask] = []
     @Published var records: [RunRecord] = []
+    @Published var journalFilter = JournalFilter.all
+    @Published var confirmPurge = false
     @Published var running: Set<UUID> = []
     @Published var reports: [String: HealthReport] = [:]
     /// Tasks whose password macOS will only hand over after asking the person.
@@ -132,6 +134,11 @@ final class AppModel: ObservableObject {
         if configReadable { tasks = (try? store.load()) ?? tasks }
         fullDiskAccess = hasFullDiskAccess()
         loginEnabled = LoginAgent.isEnabled
+    }
+
+    func purgeJournal(_ ids: Set<UUID>) {
+        try? journal.remove(ids: ids)
+        refresh()
     }
 
     /// Changes the task list and writes it; refuses if the existing file could not be read.

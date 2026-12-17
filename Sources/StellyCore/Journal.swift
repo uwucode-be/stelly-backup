@@ -20,6 +20,17 @@ public struct Journal: Sendable {
             .sorted { $0.start > $1.start }
     }
 
+    /// Deletes the given entries; runs still in progress are never removed.
+    @discardableResult
+    public func remove(ids: Set<UUID>) throws -> Int {
+        var count = 0
+        for record in try all() where ids.contains(record.id) && record.status != .running {
+            try FileManager.default.removeItem(at: url(record.id))
+            count += 1
+        }
+        return count
+    }
+
     /// Call once at launch: nothing can still be running, and entries older than 90 days go.
     public func recover(now: Date) throws {
         for var record in try all() {
