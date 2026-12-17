@@ -20,7 +20,7 @@
 
 - macOS 15 ou plus, Apple Silicon.
 - Outils en ligne de commande Swift 6.
-- restic **0.20.0** (`brew install restic`). Le script de build refuse une autre version.
+- restic **0.20.0** (`brew install restic && brew pin restic`). Le script de build refuse une autre version ; `brew pin` empêche Homebrew de la mettre à jour.
 - Un certificat de signature de code nommé « Stelly Dev » : Trousseaux d'accès, Assistant de certification, « Créer un certificat », identité « Racine auto-signée », type « Signature de code ». Sans lui, macOS redemande les autorisations à chaque build.
 
 ## Installation
