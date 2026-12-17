@@ -88,11 +88,12 @@ struct MainView: View {
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(active ? Theme.card : .clear, in: .rect(cornerRadius: 12))
-                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? Theme.border : .clear))
+                    .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(active ? Theme.accent : .clear))
                     .foregroundStyle(active ? .primary : .secondary)
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
+                .focusEffectDisabled()
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
             Button {
