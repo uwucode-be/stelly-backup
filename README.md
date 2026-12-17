@@ -39,6 +39,10 @@ Le script affiche le chemin de l'application construite. Copiez-la dans `~/Appli
 
 Les sauvegardes sont des dépôts restic ordinaires : elles restent restaurables en ligne de commande avec la fiche, même sans Stelly.
 
+Le manuel complet est dans [`docs/manuel.md`](docs/manuel.md), et dans l'application : menu Aide, « Manuel d'utilisation ».
+
+> **Responsabilité des sauvegardes.** Stelly Backup est fourni sans garantie. Aucune sauvegarde n'est infaillible : vous restez responsable de vos données, de la vérification de vos sauvegardes (testez des restaurations) et de leur copie sur un second support. Les auteurs ne peuvent être tenus responsables d'une perte de données. Détails dans la section 11 du manuel.
+
 > Si vous perdez à la fois le mot de passe du trousseau et la fiche, les sauvegardes sont irrécupérables.
 
 ## Développement

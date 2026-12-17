@@ -21,7 +21,7 @@ cp "$(swift build -c release --scratch-path "$build" --show-bin-path)/StellyBack
 cp -L "$restic" "$app/Contents/Resources/restic"
 chmod u+w "$app/Contents/Resources/restic"
 cp Resources/LICENSE-restic "$app/Contents/Resources/"
-cp Resources/avatar.jpg Resources/mascot.jpg "$app/Contents/Resources/"
+cp Resources/avatar.jpg Resources/mascot.jpg docs/manuel.md "$app/Contents/Resources/"
 icons="$build/AppIcon.iconset"
 rm -rf "$icons" && mkdir -p "$icons"
 for size in 16 32 128 256 512; do

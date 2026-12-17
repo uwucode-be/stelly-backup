@@ -18,6 +18,25 @@ struct StellyApp: App {
                 .frame(minWidth: 860, minHeight: 540)
         }
         .windowStyle(.hiddenTitleBar)
+        Window("Manuel d'utilisation", id: "manual") {
+            ManualView().frame(minWidth: 520, minHeight: 480)
+        }
+        .defaultSize(width: 760, height: 700)
+        .commands { HelpCommands() }
+    }
+}
+
+struct HelpCommands: Commands {
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some Commands {
+        CommandGroup(replacing: .help) {
+            Button("Manuel d'utilisation") {
+                openWindow(id: "manual")
+                NSApp.activate(ignoringOtherApps: true)
+            }
+            .keyboardShortcut("?", modifiers: .command)
+        }
     }
 }
 
