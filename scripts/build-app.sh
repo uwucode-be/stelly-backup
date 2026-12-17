@@ -7,6 +7,11 @@ app="${APP_DIR:-$HOME/Library/Caches/stelly-dist}/Stelly Backup.app"
 restic="${RESTIC_BINARY:-/opt/homebrew/bin/restic}"
 
 "$restic" version | grep -q "^restic 0.20.0 " || { echo "restic 0.20.0 attendu" >&2; exit 1; }
+# The binary is bundled and handed the repository password: pin its exact bytes.
+# Another build of 0.20.0 (new architecture, new Homebrew bottle): set RESTIC_SHA256 after checking it.
+expected="${RESTIC_SHA256:-4a787dda31c29c9ce7380d67b8f99b5f5df98b12437529acbe83961a4ff252d6}"
+actual="$(shasum -a 256 "$restic" | cut -d' ' -f1)"
+[ "$actual" = "$expected" ] || { echo "restic : empreinte SHA-256 inattendue ($actual)" >&2; exit 1; }
 swift build -c release --product StellyBackup --scratch-path "$build"
 
 rm -rf "$app"

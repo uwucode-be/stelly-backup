@@ -149,6 +149,8 @@ struct TasksView: View {
             if case .s3 = task.destination { accessKey = try model.s3Secrets.s3Keys(for: task.id)?.accessKey }
             try recoverySheet(task: task, password: password, accessKey: accessKey)
                 .write(to: url, atomically: true, encoding: .utf8)
+            // The sheet holds the repository password: owner only.
+            try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
             try model.update { list in
                 guard let i = list.firstIndex(where: { $0.id == task.id }) else { return }
                 list[i].recoveryExported = true

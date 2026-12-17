@@ -39,8 +39,14 @@ final class AppModel: ObservableObject {
         // STELLY_HOME points a development run at throwaway data.
         let home = ProcessInfo.processInfo.environment["STELLY_HOME"].map { URL(filePath: $0) }
             ?? URL.applicationSupportDirectory.appending(path: "Stelly Backup")
-        client = ResticClient(binary: Bundle.main.url(forResource: "restic", withExtension: nil)
-            ?? URL(filePath: "/opt/homebrew/bin/restic"))
+        // Only the bundled restic is trusted: it receives the repository password and S3 keys.
+        // Debug builds (swift run) have no bundle, so they may use Homebrew's.
+        #if DEBUG
+        let fallback = URL(filePath: "/opt/homebrew/bin/restic")
+        #else
+        let fallback = Bundle.main.bundleURL.appending(path: "Contents/Resources/restic")
+        #endif
+        client = ResticClient(binary: Bundle.main.url(forResource: "restic", withExtension: nil) ?? fallback)
         store = ConfigStore(directory: home)
         journal = Journal(directory: home.appending(path: "journal"))
         healthStore = HealthStore(directory: home.appending(path: "health"))
