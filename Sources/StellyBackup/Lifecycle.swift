@@ -17,7 +17,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { _ in
             MainActor.assumeIsolated { AppModel.shared.tick() }
         }
+        // LSUIElement hides the app from the Dock and Cmd-Tab: show it while a real window is open.
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSWindow.didBecomeMainNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Self.syncActivationPolicy(closing: nil) }
+        }
+        center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { note in
+            let closing = note.object as? NSWindow
+            MainActor.assumeIsolated { Self.syncActivationPolicy(closing: closing) }
+        }
         AppModel.shared.start()
+    }
+
+    @MainActor private static func syncActivationPolicy(closing: NSWindow?) {
+        let open = NSApp.windows.contains {
+            $0 !== closing && $0.isVisible && $0.styleMask.contains(.titled) && !($0 is NSPanel)
+        }
+        let policy: NSApplication.ActivationPolicy = open ? .regular : .accessory
+        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
     }
 
     /// Covers the menu, Cmd-Q and logging out: restic must not outlive the app.
